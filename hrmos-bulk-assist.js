@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.18.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.18.1（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -1219,7 +1219,7 @@
   #hba-panel #hba-days{position:static;box-shadow:none;border:none;border-bottom:1px solid #e5e7eb;border-radius:0;max-height:260px;min-width:0}
   #hba-days .dask{margin:6px 10px;padding:8px 10px;border-radius:4px;background:#fffbeb;color:#92400e;display:flex;flex-direction:column;gap:6px}
   #hba-days .dask span{display:flex;gap:6px}
-  #hba-bar #hba-barstat{width:190px;flex:0 0 190px;color:#888;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #hba-bar #hba-barstat{position:absolute;right:12px;bottom:4px;max-width:calc(100% - 24px);font-size:11px;line-height:14px;color:#888;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
   #hba-bar .cnt{display:inline-block;min-width:22px;padding:0 6px;border-radius:11px;background:rgba(255,255,255,.75);text-align:center;font-weight:bold}
   #hba-bar .cnt.w{background:#fde2e2;color:#b42318}
   #hba-bar .grp.f-on{box-shadow:inset 0 0 0 2px currentColor}
@@ -1250,10 +1250,14 @@
   #hba-bar .sep{height:24px}
   #hba-bar .grp.s-learn{padding-left:5px}
   #hba-bar.inline{align-self:flex-end}
+  #hba-bar{padding-bottom:22px}
   /* 日勤・夜勤は「全員表示」と同じ四角いボタン。選んでいる間だけ色を付ける */
   #hba-bar .grp[data-s]{background:#fff !important;color:#222 !important;border:1px solid #cbd5e1 !important;border-radius:4px !important;padding:0 12px !important;height:29px;box-sizing:border-box;gap:6px;line-height:1.3}
   #hba-bar .grp[data-s] .cnt{background:#f1f3f6;color:#333;line-height:20px}
   #hba-bar .grp[data-s].f-on{box-shadow:none}
+  #hba-bar .grp[data-s]{cursor:pointer;user-select:none}
+  #hba-bar .grp.s-day[data-s]:not(.f-on):hover{background:#fffcf0 !important;border-color:#e3c766 !important;color:#8a6100 !important}
+  #hba-bar .grp.s-night[data-s]:not(.f-on):hover{background:#f6f7fd !important;border-color:#a9b0e6 !important;color:#3730a3 !important}
   #hba-bar .grp.s-day[data-s].f-on{background:#fff8e1 !important;color:#8a6100 !important;border-color:#e3c766 !important}
   #hba-bar .grp.s-night[data-s].f-on{background:#eceefa !important;color:#3730a3 !important;border-color:#a9b0e6 !important}
   #hba-bar .grp[data-s].f-on .cnt{background:rgba(255,255,255,.8);color:inherit}
@@ -1652,6 +1656,8 @@
     return isTime(s) && toMin(s) >= 17 * 60;
   };
   const SHIFT_FN = { day: (r) => /出勤/.test(r.kubunActual) && !isNight(r), night: (r) => /出勤/.test(r.kubunActual) && isNight(r) };
+  // 日勤・夜勤を選んでいる間は、帯とサマリの人数もその人たちだけで数える
+  const inShift = (r) => !shiftFilter || SHIFT_FN[shiftFilter](r);
   const approvedNow = new Set(); // この画面で承認した人
   const settled = new Set();     // 帯のボタンを押したあと、「承認済み」へ移した人
   const savedNow = new Set();    // この画面で登録した人（帯のボタンを押すまでは今の絞り込みの中に残す）
@@ -1705,7 +1711,7 @@
   function renderBar() {
     placeBar();
     syncPendToday();
-    const live = (r) => rowState[r.workId] !== 'done';
+    const live = (r) => rowState[r.workId] !== 'done' && inShift(r);
     const G = {
       off: ROWS.filter((r) => r.noShow && live(r)),
       start: ROWS.filter((r) => r.needStart && live(r)),
@@ -1725,14 +1731,13 @@
       <span class="sep"></span>
       ${grp('hb-off', '① 休み', G.off, 's-off')}
       ${grp('hb-start', '② 出勤', G.start, 's-start')}
-      ${grp('hb-brk', '③ 休憩', G.brk, 's-brk', brkCheck)}
-      ${grp('hb-end', '④ 退勤', G.end, 's-end', endWait)}
+      ${grp('hb-brk', '③ 休憩', G.brk, 's-brk')}
+      ${grp('hb-end', '④ 退勤', G.end, 's-end')}
       ${grp('hb-ok', '⑤ 承認', G.ok, 's-ok')}
-      ${grp('hb-done', '承認済', ROWS.filter((r) => r.approved || approvedNow.has(r.workId)), 's-done')}
+      ${grp('hb-done', '承認済', ROWS.filter((r) => (r.approved || approvedNow.has(r.workId)) && inShift(r)), 's-done')}
       <span class="sep"></span>
       <button id="hb-stop" ${running || approving ? '' : 'disabled'}>停止</button>
       <button id="hb-list">サマリ</button>
-      <span class="sep"></span>
       <span id="hba-barstat">${esc(statusText || (pagesInfo.loading ? '読込中…' : pagesInfo.total > 1 ? `全${pagesInfo.total}ページ読み込み済み` : ''))}</span>
       <span class="sep"></span>
       <span class="grp s-learn"><button id="hb-learn">学習</button></span>`;
