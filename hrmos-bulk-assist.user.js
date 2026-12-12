@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HRMOS勤怠 一括アシスト（要対応の絞り込み・修正・承認）
 // @namespace    https://gworker.jp/
-// @version      5.17.1
+// @version      5.17.2
 // @description  勤怠承認画面（bulk_approvals）で、要対応／すぐ承認できる／申請待ち／承認済みに分けて表示し、修正と承認を順番に実行する
 // @match        https://p.ieyasu.co/*bulk_approvals*
 // @grant        none
@@ -1245,6 +1245,13 @@
   #hba-bar .mode{padding:5px 10px}
   #hba-bar .sep{height:24px}
   #hba-bar.inline{align-self:flex-end}
+  /* 日勤・夜勤は「全員表示」と同じ四角いボタン。選んでいる間だけ色を付ける */
+  #hba-bar .grp[data-s]{background:#fff !important;color:#222 !important;border:1px solid #cbd5e1 !important;border-radius:4px !important;padding:0 12px !important;height:29px;box-sizing:border-box;gap:6px;line-height:1.3}
+  #hba-bar .grp[data-s] .cnt{background:#f1f3f6;color:#333;line-height:20px}
+  #hba-bar .grp[data-s].f-on{box-shadow:none}
+  #hba-bar .grp.s-day[data-s].f-on{background:#fff8e1 !important;color:#8a6100 !important;border-color:#e3c766 !important}
+  #hba-bar .grp.s-night[data-s].f-on{background:#eceefa !important;color:#3730a3 !important;border-color:#a9b0e6 !important}
+  #hba-bar .grp[data-s].f-on .cnt{background:rgba(255,255,255,.8);color:inherit}
   /* 備考欄の部品は高さ30pxでそろえる（HRMOS側の選択欄の高さに合わせる） */
   .hba-in .tg,.hba-in input.t,.hba-in select,.hba-in button,.hba-in label.hsel,th .hba-head button{height:30px !important;line-height:28px !important;box-sizing:border-box !important;font-size:13px !important;vertical-align:middle !important}
   .hba-in .tg{padding:0 8px !important}
