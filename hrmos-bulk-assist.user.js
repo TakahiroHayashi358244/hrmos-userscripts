@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HRMOS勤怠 一括アシスト（要対応の絞り込み・修正・承認）
 // @namespace    https://gworker.jp/
-// @version      5.17.2
+// @version      5.17.3
 // @description  勤怠承認画面（bulk_approvals）で、要対応／すぐ承認できる／申請待ち／承認済みに分けて表示し、修正と承認を順番に実行する
 // @match        https://p.ieyasu.co/*bulk_approvals*
 // @grant        none
@@ -1244,6 +1244,7 @@
   #hba-bar .grp button{border-radius:14px}
   #hba-bar .mode{padding:5px 10px}
   #hba-bar .sep{height:24px}
+  #hba-bar .grp.s-learn{padding-left:5px}
   #hba-bar.inline{align-self:flex-end}
   /* 日勤・夜勤は「全員表示」と同じ四角いボタン。選んでいる間だけ色を付ける */
   #hba-bar .grp[data-s]{background:#fff !important;color:#222 !important;border:1px solid #cbd5e1 !important;border-radius:4px !important;padding:0 12px !important;height:29px;box-sizing:border-box;gap:6px;line-height:1.3}
@@ -1323,9 +1324,9 @@
     const dn = itemDone[r.workId] || {};
     const ag = again[r.workId] || {};
     const doneLine = (cls, label, val, step) => item(`<span class="tg ${cls}">${label}</span>`, `<span class="tg g">${esc(val)} 登録済</span>`, `<button type="button" class="hfix" data-step="${step}">修正</button>`);
-    if (dn.off && !ag.off) rows.push(doneLine('s-off', '休み', dn.off, 'off'));
+    if (dn.off && !ag.off) rows.push(doneLine('s-off', '① 休み', dn.off, 'off'));
     if (r.noShow || ag.off) {
-      rows.push(item('<span class="tg s-off need">休み 打刻なし</span>',
+      rows.push(item('<span class="tg s-off need">① 休み 打刻なし</span>',
         `<select class="hkb">${OFF_KINDS.map((k) => `<option ${offVal(r) === k ? 'selected' : ''}>${k}</option>`).join('')}</select>${isTodayPage ? '<span class="why">当日：出勤前の可能性</span>' : ''}`,
         '<button type="button" class="hsave" data-step="off">登録</button>'));
     }
@@ -1718,8 +1719,7 @@
       <span class="grp s-day" data-s="day">日勤 <b class="cnt">${ROWS.filter(SHIFT_FN.day).length}</b></span>
       <span class="grp s-night" data-s="night">夜勤 <b class="cnt">${ROWS.filter(SHIFT_FN.night).length}</b></span>
       <span class="sep"></span>
-      <span class="grp s-learn">① <button id="hb-learn">学習</button></span>
-      ${grp('hb-off', '休み', G.off, 's-off')}
+      ${grp('hb-off', '① 休み', G.off, 's-off')}
       ${grp('hb-start', '② 出勤', G.start, 's-start')}
       ${grp('hb-brk', '③ 休憩', G.brk, 's-brk', brkCheck)}
       ${grp('hb-end', '④ 退勤', G.end, 's-end', endWait)}
@@ -1729,7 +1729,9 @@
       <button id="hb-stop" ${running || approving ? '' : 'disabled'}>停止</button>
       <button id="hb-list">サマリ</button>
       <span class="sep"></span>
-      <span id="hba-barstat">${esc(statusText || (pagesInfo.loading ? '読込中…' : pagesInfo.total > 1 ? `全${pagesInfo.total}ページ読み込み済み` : ''))}</span>`;
+      <span id="hba-barstat">${esc(statusText || (pagesInfo.loading ? '読込中…' : pagesInfo.total > 1 ? `全${pagesInfo.total}ページ読み込み済み` : ''))}</span>
+      <span class="sep"></span>
+      <span class="grp s-learn"><button id="hb-learn">学習</button></span>`;
     const b = (id) => bar.querySelector(id);
     b('#hb-learn').title = `過去${S.learnDays}日分の承認済みの記録から、人ごとの始業時刻を覚えます`;
     b('#hb-learn').onclick = () => runLearn();
