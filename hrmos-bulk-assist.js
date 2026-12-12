@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.18.2（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.18.3（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -1222,6 +1222,7 @@
   #hba-bar #hba-barstat{position:absolute;right:12px;bottom:4px;max-width:calc(100% - 24px);font-size:11px;line-height:14px;color:#888;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
   #hba-bar .cnt{display:inline-block;min-width:22px;padding:0 6px;border-radius:11px;background:rgba(255,255,255,.75);text-align:center;font-weight:bold}
   #hba-bar .cnt.w{background:#fde2e2;color:#b42318}
+  #hba-bar .grp .cnt.hot{background:#dc2626;color:#fff}
   #hba-bar .grp.f-on{box-shadow:inset 0 0 0 2px currentColor}
   /* 小さめ表示 */
   .hba-in{font-size:11px;line-height:1.35;gap:4px;padding:1px 0}
@@ -1261,6 +1262,8 @@
   #hba-bar .grp.s-day[data-s].f-on{background:#fff8e1 !important;color:#8a6100 !important;border-color:#e3c766 !important}
   #hba-bar .grp.s-night[data-s].f-on{background:#eceefa !important;color:#3730a3 !important;border-color:#a9b0e6 !important}
   #hba-bar .grp[data-s].f-on .cnt{background:rgba(255,255,255,.8);color:inherit}
+  /* 全員表示・日勤・夜勤は同じ幅と高さにそろえる */
+  #hba-bar #hb-clearf,#hba-bar .grp[data-s]{width:80px !important;height:29px !important;padding:0 8px !important;box-sizing:border-box !important;justify-content:center;text-align:center}
   /* 備考欄の部品は高さ30pxでそろえる（HRMOS側の選択欄の高さに合わせる） */
   .hba-in .tg,.hba-in input.t,.hba-in select,.hba-in button,.hba-in label.hsel,th .hba-head button{height:30px !important;line-height:28px !important;box-sizing:border-box !important;font-size:13px !important;vertical-align:middle !important}
   .hba-in .tg{padding:0 8px !important}
@@ -1722,12 +1725,12 @@
     const brkCheck = G.brk.filter((r) => r.brk.check && !brkVal(r)).length;
     const endWait = G.end.filter((r) => !isTime(endVal(r))).length;
     const grp = (id, label, g, cls, warn = 0) =>
-      `<span class="grp ${cls}" data-f="${id}">${label} <b class="cnt">${g.length}</b>${warn ? `<b class="cnt w">${warn}</b>` : ''}</span>`;
+      `<span class="grp ${cls}" data-f="${id}">${label} <b class="cnt${g.length && id !== 'hb-done' ? ' hot' : ''}">${g.length}</b>${warn ? `<b class="cnt w">${warn}</b>` : ''}</span>`;
     bar.innerHTML = `
       <button id="hb-clearf" ${rowFilter || shiftFilter ? '' : 'disabled'}>全員表示</button>
       <span class="sep"></span>
-      <span class="grp s-day" data-s="day">日勤 <b class="cnt">${ROWS.filter(SHIFT_FN.day).length}</b></span>
-      <span class="grp s-night" data-s="night">夜勤 <b class="cnt">${ROWS.filter(SHIFT_FN.night).length}</b></span>
+      <span class="grp s-day" data-s="day">日勤</span>
+      <span class="grp s-night" data-s="night">夜勤</span>
       <span class="sep"></span>
       ${grp('hb-off', '① 休み', G.off, 's-off')}
       ${grp('hb-start', '② 出勤', G.start, 's-start')}
