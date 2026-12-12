@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HRMOS勤怠 一括アシスト（要対応の絞り込み・修正・承認）
 // @namespace    https://gworker.jp/
-// @version      5.17.0
+// @version      5.17.1
 // @description  勤怠承認画面（bulk_approvals）で、要対応／すぐ承認できる／申請待ち／承認済みに分けて表示し、修正と承認を順番に実行する
 // @match        https://p.ieyasu.co/*bulk_approvals*
 // @grant        none
@@ -370,11 +370,12 @@
       <div class="dh"><span>${at ? `${at.getMonth() + 1}/${at.getDate()} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}` : ''}</span>
         <button type="button" class="dre" ${pendScanning ? 'disabled' : ''}>${pendScanning ? '確認中' : PEND.at ? '再確認' : '確認する'}</button></div>
       ${pendAsk && !pendScanning ? `<div class="dask">過去${S.pendDays}日分を1日ずつ読み込みます。HRMOSが重いと数分かかります。<span><button type="button" class="p dgo">実行</button><button type="button" class="dno">やめる</button></span></div>` : ''}
+      ${shown.length ? '<div class="dl dcol"><span class="dd"></span><span class="col">承認待ち</span><span class="col">申請待ち</span></div>' : ''}
       ${shown.length ? shown.map(([ds, c]) => {
         const d = new Date(ds + 'T00:00:00');
         return `<a class="dl${ds === pageDate ? ' cur' : ''}" href="${esc(dayUrl(ds))}">
           <span class="dd">${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）</span>
-          <b class="cnt w${c.n - c.wait ? '' : ' z'}" title="承認待ち">${c.n - c.wait}</b><b class="cnt g${c.wait ? '' : ' z'}" title="申請待ち">${c.wait}</b></a>`;
+          <span class="col"><b class="cnt w${c.n - c.wait ? '' : ' z'}">${c.n - c.wait}</b></span><span class="col"><b class="cnt g${c.wait ? '' : ' z'}">${c.wait}</b></span></a>`;
       }).join('') : `<div class="dz">${pendScanning ? '' : PEND.at ? 'なし' : 'まだ確認していません'}</div>`}`;
     daysBox.querySelector('.dre').onclick = () => { pendAsk = true; drawDays(); };
     const go = daysBox.querySelector('.dgo'), no = daysBox.querySelector('.dno');
@@ -1207,6 +1208,9 @@
   #hba-days .cnt.w{background:#fde2e2;color:#b42318}
   #hba-days .cnt.g{background:#eef0f3;color:#555}
   #hba-days .cnt.z{visibility:hidden}
+  #hba-days .col{flex:0 0 64px;text-align:center}
+  #hba-days .dl.dcol{padding:4px 10px 2px;color:#888;font-size:12px}
+  #hba-days .dl.dcol:hover{background:none}
   #hba-days .dz{padding:8px 10px;color:#888}
   #hba-panel #hba-days{position:static;box-shadow:none;border:none;border-bottom:1px solid #e5e7eb;border-radius:0;max-height:260px;min-width:0}
   #hba-days .dask{margin:6px 10px;padding:8px 10px;border-radius:4px;background:#fffbeb;color:#92400e;display:flex;flex-direction:column;gap:6px}
