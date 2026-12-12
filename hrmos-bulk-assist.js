@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.18.3（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.19.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -349,46 +349,9 @@
   }
   const pendDayCount = () => Object.values(PEND.days || {}).filter((c) => c.n > 0).length;
   const WD = ['日', '月', '火', '水', '木', '金', '土'];
-  let daysBox = null;
-  let pendAsk = false; // 実行前の確認を出しているか
-  function drawDays() {
-    if (!daysBox) return;
-    const list = Object.entries(PEND.days || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1));
-    const shown = list.filter(([ds, c]) => c.n > 0 || ds === pageDate);
-    const at = PEND.at ? new Date(PEND.at) : null;
-    daysBox.innerHTML = `
-      <div class="dh"><span>${at ? `${at.getMonth() + 1}/${at.getDate()} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}` : ''}</span>
-        <button type="button" class="dre" ${pendScanning ? 'disabled' : ''}>${pendScanning ? '確認中' : PEND.at ? '再確認' : '確認する'}</button></div>
-      ${pendAsk && !pendScanning ? `<div class="dask">過去${S.pendDays}日分を1日ずつ読み込みます。HRMOSが重いと数分かかります。<span><button type="button" class="p dgo">実行</button><button type="button" class="dno">やめる</button></span></div>` : ''}
-      ${shown.length ? '<div class="dl dcol"><span class="dd"></span><span class="col">承認待ち</span><span class="col">申請待ち</span></div>' : ''}
-      ${shown.length ? shown.map(([ds, c]) => {
-        const d = new Date(ds + 'T00:00:00');
-        return `<a class="dl${ds === pageDate ? ' cur' : ''}" href="${esc(dayUrl(ds))}">
-          <span class="dd">${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）</span>
-          <span class="col"><b class="cnt w${c.n - c.wait ? '' : ' z'}">${c.n - c.wait}</b></span><span class="col"><b class="cnt g${c.wait ? '' : ' z'}">${c.wait}</b></span></a>`;
-      }).join('') : `<div class="dz">${pendScanning ? '' : PEND.at ? 'なし' : 'まだ確認していません'}</div>`}`;
-    daysBox.querySelector('.dre').onclick = () => { pendAsk = true; drawDays(); };
-    const go = daysBox.querySelector('.dgo'), no = daysBox.querySelector('.dno');
-    if (go) go.onclick = () => { pendAsk = false; scanPend(); };
-    if (no) no.onclick = () => { pendAsk = false; drawDays(); };
-    // 実行・やめるのボタンを、サマリ上部の「過去の未承認」ボタンの真下にそろえる
-    const askBtns = daysBox.querySelector('.dask span'), pb = panel.querySelector('#hba-pendbtn');
-    if (askBtns && pb && daysBox.parentNode === panel.querySelector('#hba-set')?.parentNode) {
-      askBtns.style.alignSelf = 'flex-start';
-      const dx = pb.getBoundingClientRect().left - askBtns.getBoundingClientRect().left;
-      if (dx > 0) askBtns.style.marginLeft = Math.round(dx) + 'px';
-    }
-  }
-  // サマリの中だけに出す。読み込みは確認してから実行する
-  function toggleDays() {
-    if (daysBox) { daysBox.remove(); daysBox = null; return; }
-    daysBox = document.createElement('div');
-    daysBox.id = 'hba-days';
-    panel.querySelector('#hba-set').after(daysBox);
-    syncPendToday();
-    pendAsk = !PEND.at;
-    drawDays();
-  }
+  let pendAsk = false; // 読み込み前の確認を出しているか
+  // 過去の処理漏れはサマリに出す。開いていれば描き直す
+  function drawDays() { if (panel.classList.contains('open')) renderPanel(); }
 
 
   /* ================= 手順③休憩・④退勤・⑤承認の判定 ================= */
@@ -527,6 +490,23 @@
   #hba-tabs .n{display:block;font-size:20px;margin-top:2px}
   #hba-guide{padding:8px 14px;background:#f8fafc;border-bottom:1px solid #e5e7eb;font-size:12px;color:#475569}
   #hba-body{flex:1;overflow:auto}
+  #hba-body .sm-top{display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid #e5e7eb}
+  #hba-body .sm-left{display:flex;align-items:baseline;gap:6px;color:#555;font-size:14px}
+  #hba-body .sm-left b{font-size:30px;line-height:1;color:#222}
+  #hba-body .sm-left.ng b{color:#dc2626}
+  #hba-body .sm-left.ok b{color:#16a34a}
+  #hba-body .sm-at{margin-left:auto;color:#888;font-size:12px}
+  #hba-body .sm-ask{margin:10px 16px;padding:10px 12px;border-radius:4px;background:#fffbeb;color:#92400e;display:flex;align-items:center;justify-content:space-between;gap:10px}
+  #hba-body .sm-ask span{display:flex;gap:6px}
+  #hba-body table.sm-tbl{width:100%}
+  #hba-body .sm-tbl th:not(:first-child),#hba-body .sm-tbl td:not(:first-child){text-align:center;width:110px}
+  #hba-body .sm-tbl tbody tr{cursor:pointer}
+  #hba-body .sm-tbl tbody tr:hover td{background:#f3f6fb}
+  #hba-body .sm-tbl tr.zero td{color:#aaa}
+  #hba-body .sm-tbl tr.ng td:last-child b{display:inline-block;min-width:26px;padding:0 8px;border-radius:11px;background:#dc2626;color:#fff}
+  #hba-body .sm-tbl tr.td.ng td:last-child b{background:#eef0f3;color:#555}
+  #hba-body .sm-tbl tr.cur td{background:#eaf2ff}
+  #hba-body .sm-tag{margin-left:6px;padding:0 6px;border-radius:3px;background:#eef0f3;color:#555;font-size:11px}
   #hba-body table{border-collapse:collapse;width:100%}
   #hba-body th,#hba-body td{border-bottom:1px solid #eef0f3;padding:6px 8px;text-align:left;vertical-align:middle}
   #hba-body th{position:sticky;top:0;background:#f3f4f6;z-index:1;font-weight:normal;color:#555;font-size:12px}
@@ -562,14 +542,11 @@
       <span id="hba-mode" class="mode" title="クリックで切り替え"></span>
       <span id="hba-pages" class="sub"></span>
       <span style="flex:1"></span>
-      <button id="hba-pendbtn">過去の未承認</button>
       <button id="hba-reload">再読込</button>
       <button id="hba-setbtn">設定</button>
       <button id="hba-close">閉じる</button>
     </div>
     <div id="hba-set"></div>
-    <div id="hba-tabs"></div>
-    <div id="hba-guide"></div>
     <div id="hba-body"></div>
     <div id="hba-foot"></div>
     <pre id="hba-log"></pre>`;
@@ -579,10 +556,10 @@
   toggle.onclick = async () => {
     panel.classList.toggle('open');
     if (!panel.classList.contains('open')) return;
+    if (!PEND.at && !pendScanning) pendAsk = true;
     render();
   };
   $('#hba-close').onclick = () => panel.classList.remove('open');
-  $('#hba-pendbtn').onclick = () => toggleDays();
   $('#hba-reload').onclick = async () => { render(); await loadOtherPages(); render(); };
 
   const updateMode = () => {
@@ -693,44 +670,38 @@
     if (k === 'wait') return r.working ? '勤務中' : '';
     return '';
   };
+  // サマリ：過去の処理漏れ（承認していない人）を日ごとに数える。日付を押すとその日に移る。当日以外が0件になれば完了
   function renderPanel() {
-    if (!ROWS.length) {
-      $('#hba-body').innerHTML = '<div class="empty">表が見つかりません。画面の読み込みが終わってから「再読込」を押してください。</div>';
-      return;
-    }
-    $('#hba-tabs').innerHTML = TABS.map(([k, l, c]) =>
-      `<div data-t="${k}" class="${c} ${curTab === k ? 'on' : ''}">${l}<span class="n">${ROWS.filter((r) => inTab(r, k) && inShift(r)).length}</span></div>`).join('');
-    $('#hba-tabs').querySelectorAll('div').forEach((d) => (d.onclick = () => { curTab = d.dataset.t; render(); }));
-    $('#hba-guide').style.display = 'none';
-    $('#hba-foot').style.display = 'none';
-
-    const view = ROWS.filter((r) => inTab(r, curTab) && inShift(r));
+    syncPendToday();
+    const today = ymd(new Date());
+    const list = Object.entries(PEND.days || {}).sort((a, b) => (a[0] < b[0] ? 1 : -1));
+    const left = list.filter(([ds]) => ds !== today).reduce((n, [, c]) => n + c.n, 0);
+    const at = PEND.at ? new Date(PEND.at) : null;
+    const atTxt = at ? `${at.getMonth() + 1}/${at.getDate()} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}` : '';
     const body = $('#hba-body');
-    if (!view.length) { body.innerHTML = '<div class="empty">なし</div>'; return; }
-    const head = { off: '内容', start: '合わせる時刻', brk: '内容', end: '入れる時刻', ok: '', done: '内容', wait: '' }[curTab];
-    body.innerHTML = `<table><thead><tr>
-      <th>社員</th><th>勤務区分</th><th>出勤</th><th>退勤</th><th>休憩</th><th>${head}</th>
-      </tr></thead><tbody>${view.map((r) => `<tr data-id="${r.workId}" class="${rowState[r.workId] === 'err' ? 'err' : ''}">
-        <td><a href="#" class="jump">${esc(r.empNo)} ${esc(r.name)}</a></td>
-        <td>${kubunCell(r)}</td>
-        <td>${timeCell(r.startReg, r.startPunch)}</td>
-        <td>${timeCell(r.endReg, r.endPunch)}</td>
-        <td>${esc(r.rest || '')}</td>
-        <td>${esc(tabNote(r, curTab))}</td></tr>`).join('')}</tbody></table>`;
-    body.querySelectorAll('tr[data-id]').forEach((tr) => {
-      const r = ROWS.find((x) => x.workId === tr.dataset.id);
-      tr.querySelector('.jump').onclick = (ev) => {
-        ev.preventDefault();
-        if (!r || !r.tr) return;
-        // 絞り込みで隠れている行なら、絞り込みを外してから移る
-        if (r.tr.style.display === 'none') { settle(); rowFilter = null; shiftFilter = null; applyFilter(); renderBar(); renderHead(); }
-        panel.classList.remove('open');
-        document.querySelectorAll('tr.hba-hl').forEach((x) => x.classList.remove('hba-hl'));
-        r.tr.classList.add('hba-hl');
-        r.tr.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        setTimeout(() => r.tr.classList.remove('hba-hl'), 2500);
-      };
-    });
+    $('#hba-foot').style.display = 'none';
+    body.innerHTML = `
+      <div class="sm-top">
+        <div class="sm-left ${PEND.at ? (left ? 'ng' : 'ok') : ''}"><span>当日以外の処理漏れ</span><b>${PEND.at ? left : '-'}</b><span>件</span></div>
+        <span class="sm-at">${pendScanning ? esc(statusText) : atTxt}</span>
+        <button type="button" class="sm-re" ${pendScanning ? 'disabled' : ''}>${pendScanning ? '確認中' : '再確認'}</button>
+      </div>
+      ${pendAsk && !pendScanning ? `<div class="sm-ask">過去${S.pendDays}日分を1日ずつ読み込みます。HRMOSが重いと数分かかります。<span><button type="button" class="p sm-go">実行</button><button type="button" class="sm-no">やめる</button></span></div>` : ''}
+      ${list.length ? `<table class="sm-tbl"><thead><tr><th>日付</th><th>承認待ち</th><th>申請待ち</th><th>合計</th></tr></thead><tbody>
+        ${list.map(([ds, c]) => {
+          const d = new Date(ds + 'T00:00:00');
+          const cls = [ds === pageDate ? 'cur' : '', c.n ? 'ng' : 'zero', ds === today ? 'td' : ''].join(' ');
+          return `<tr class="${cls}" data-href="${esc(dayUrl(ds))}"><td>${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）${ds === today ? '<span class="sm-tag">当日</span>' : ''}</td>
+            <td>${c.n - c.wait}</td><td>${c.wait}</td><td><b>${c.n}</b></td></tr>`;
+        }).join('')}</tbody></table>` : ''}`;
+    body.querySelector('.sm-re').onclick = () => { pendAsk = true; renderPanel(); };
+    const go = body.querySelector('.sm-go'), no = body.querySelector('.sm-no');
+    if (go) go.onclick = () => { pendAsk = false; scanPend(); };
+    if (no) no.onclick = () => { pendAsk = false; renderPanel(); };
+    body.querySelectorAll('tr[data-href]').forEach((tr) => (tr.onclick = () => {
+      if (tr.classList.contains('cur')) { panel.classList.remove('open'); return; }
+      location.href = tr.dataset.href;
+    }));
   }
 
   function rowHtml(r, withCheck) {
