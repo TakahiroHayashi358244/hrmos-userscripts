@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HRMOS勤怠 一括アシスト（要対応の絞り込み・修正・承認）
 // @namespace    https://gworker.jp/
-// @version      5.17.3
+// @version      5.18.0
 // @description  勤怠承認画面（bulk_approvals）で、要対応／すぐ承認できる／申請待ち／承認済みに分けて表示し、修正と承認を順番に実行する
 // @match        https://p.ieyasu.co/*bulk_approvals*
 // @grant        none
@@ -531,7 +531,9 @@
   #hba-tabs{display:flex;border-bottom:1px solid #e5e7eb}
   #hba-tabs div{flex:1;padding:10px 8px;text-align:center;cursor:pointer;border-right:1px solid #f0f0f0;background:#fafafa}
   #hba-tabs div:last-child{border-right:none}
-  #hba-tabs div.on{background:#fff;color:#1d4ed8;font-weight:bold}
+  #hba-tabs div.on{background:#fff;font-weight:bold}
+  #hba-tabs div.on.s-off{color:#5b3fa6}#hba-tabs div.on.s-start{color:#1d4ed8}#hba-tabs div.on.s-brk{color:#0f766e}
+  #hba-tabs div.on.s-end{color:#b45309}#hba-tabs div.on.s-ok{color:#067647}#hba-tabs div.on.s-done{color:#3f5f56}#hba-tabs div.on.s-wait{color:#555}
   #hba-tabs .n{display:block;font-size:20px;margin-top:2px}
   #hba-guide{padding:8px 14px;background:#f8fafc;border-bottom:1px solid #e5e7eb;font-size:12px;color:#475569}
   #hba-body{flex:1;overflow:auto}
@@ -641,16 +643,27 @@
   };
 
   /* ---- 状態 ---- */
+  // サマリのタブは帯と同じ並び（①〜⑤・承認済）。最後に申請待ち
   const TABS = [
-    ['start', '① 出勤時刻合わせ', '打刻をもとに出勤時刻を合わせます。「合わせる時刻」を確認し、違う人だけ直して下の「保存」を押してください。青字は基準がない人の推測です。'],
-    ['off', '② 休みの区分変更', '予定は出勤なのに打刻が1つもない人です。休んだ人は区分を選んで「保存して承認」を押してください。打刻忘れの人はチェックを外し、名前から元の表に移って鉛筆アイコンから時刻を直してください。当日分はまだ出勤前の可能性があるのでチェックを外しています。'],
-    ['fix', '要対応', '問題がある人です。右の欄で直し方を確認・修正して「保存」または「保存して承認」を押してください。青い欄は打刻や予定から入れた提案です。'],
-    ['ok', 'すぐ承認できる', '問題が見つからず、承認ボタンが出ている人です。チェックを確認して下の「まとめて承認」を押してください。'],
-    ['wait', '申請待ち', '本人の申請がまだの人です。当日は勤務中の人もここに入ります。必要なら修正画面の「承認する」と同じ方法で承認できます。'],
-    ['done', '承認済', 'すでに承認済の人です。操作は不要です。'],
+    ['off', '① 休み', 's-off'],
+    ['start', '② 出勤', 's-start'],
+    ['brk', '③ 休憩', 's-brk'],
+    ['end', '④ 退勤', 's-end'],
+    ['ok', '⑤ 承認', 's-ok'],
+    ['done', '承認済', 's-done'],
+    ['wait', '申請待ち', 's-wait'],
   ];
-  let curTab = 'start';
-  const inTab = (r, k) => (k === 'start' ? r.needStart : r.tab === k);
+  let curTab = 'off';
+  const notDone = (r) => rowState[r.workId] !== 'done';
+  const inTab = (r, k) => ({
+    off: () => r.noShow && notDone(r),
+    start: () => r.needStart && notDone(r),
+    brk: () => !!r.brk && notDone(r),
+    end: () => !!r.endFix && notDone(r),
+    ok: () => r.ready && notDone(r),
+    done: () => r.approved || approvedNow.has(r.workId),
+    wait: () => !r.approved && !approvedNow.has(r.workId) && !r.canApprove,
+  }[k] || (() => false))();
   let ROWS = [];
   const checked = new Set();   // workId
   const chkStart = new Set();  // ② 出勤：「変更 ◯」にチェックした人
@@ -680,53 +693,54 @@
     fixButtons(panel); fixButtons(bar);
   }
 
+  // サマリ：手順ごとの一覧。直すのは備考欄で行い、名前を押すとその行へ移る
+  const tabNote = (r, k) => {
+    if (k === 'off') return '打刻なし';
+    if (k === 'start') return `${r.startReg || '空'} → ${startVal(r)}`;
+    if (k === 'brk') return r.brk ? r.brk.why : '';
+    if (k === 'end') return isTime(endVal(r)) ? endVal(r) : '未入力';
+    if (k === 'done') return doneNote[r.workId] || '承認済';
+    if (k === 'wait') return r.working ? '勤務中' : '';
+    return '';
+  };
   function renderPanel() {
     if (!ROWS.length) {
       $('#hba-body').innerHTML = '<div class="empty">表が見つかりません。画面の読み込みが終わってから「再読込」を押してください。</div>';
       return;
     }
-    $('#hba-tabs').innerHTML = TABS.map(([k, l]) =>
-      `<div data-t="${k}" class="${curTab === k ? 'on' : ''}">${l}<span class="n">${ROWS.filter((r) => inTab(r, k)).length}</span></div>`).join('');
+    $('#hba-tabs').innerHTML = TABS.map(([k, l, c]) =>
+      `<div data-t="${k}" class="${c} ${curTab === k ? 'on' : ''}">${l}<span class="n">${ROWS.filter((r) => inTab(r, k)).length}</span></div>`).join('');
     $('#hba-tabs').querySelectorAll('div').forEach((d) => (d.onclick = () => { curTab = d.dataset.t; render(); }));
-    $('#hba-guide').textContent = TABS.find((t) => t[0] === curTab)[2];
+    $('#hba-guide').style.display = 'none';
+    $('#hba-foot').style.display = 'none';
 
     const view = ROWS.filter((r) => inTab(r, curTab));
     const body = $('#hba-body');
-    if (!view.length) { body.innerHTML = '<div class="empty">該当する人はいません。</div>'; renderFoot(view); return; }
-
-    if (curTab === 'start') { renderStart(view, body); renderFoot(view); return; }
-    if (curTab === 'off') { renderOff(view, body); renderFoot(view); return; }
-    const withCheck = curTab !== 'done';
+    if (!view.length) { body.innerHTML = '<div class="empty">なし</div>'; return; }
+    const head = { off: '内容', start: '合わせる時刻', brk: '内容', end: '入れる時刻', ok: '', done: '内容', wait: '' }[curTab];
     body.innerHTML = `<table><thead><tr>
-      ${withCheck ? '<th style="width:24px"><input type="checkbox" id="hba-all"></th>' : ''}
-      <th>社員</th><th>勤務区分</th><th>出勤</th><th>退勤</th>
-      ${curTab === 'fix' ? '<th>問題</th><th>直し方</th><th></th>' : '<th>メモ</th>'}
-      </tr></thead><tbody>${view.map((r) => rowHtml(r, withCheck)).join('')}</tbody></table>`;
-
-    const all = body.querySelector('#hba-all');
-    if (all) {
-      all.checked = view.every((r) => checked.has(r.workId));
-      all.onchange = () => { view.forEach((r) => (all.checked ? checked.add(r.workId) : checked.delete(r.workId))); render(); };
-    }
+      <th>社員</th><th>勤務区分</th><th>出勤</th><th>退勤</th><th>休憩</th><th>${head}</th>
+      </tr></thead><tbody>${view.map((r) => `<tr data-id="${r.workId}" class="${rowState[r.workId] === 'err' ? 'err' : ''}">
+        <td><a href="#" class="jump">${esc(r.empNo)} ${esc(r.name)}</a></td>
+        <td>${kubunCell(r)}</td>
+        <td>${timeCell(r.startReg, r.startPunch)}</td>
+        <td>${timeCell(r.endReg, r.endPunch)}</td>
+        <td>${esc(r.rest || '')}</td>
+        <td>${esc(tabNote(r, curTab))}</td></tr>`).join('')}</tbody></table>`;
     body.querySelectorAll('tr[data-id]').forEach((tr) => {
-      const id = tr.dataset.id;
-      const r = ROWS.find((x) => x.workId === id);
-      const ed = () => (edits[id] = edits[id] || {});
-      const q = (s) => tr.querySelector(s);
-      if (q('.ck')) q('.ck').onchange = (ev) => { ev.target.checked ? checked.add(id) : checked.delete(id); renderFoot(view); };
-      if (q('.kb')) q('.kb').onchange = (ev) => { ed().kubun = ev.target.value; ev.target.classList.remove('sg'); };
-      if (q('.ps')) q('.ps').onchange = (ev) => { ev.target.value = fixTime(ev.target.value); ed().start = ev.target.value; ev.target.classList.remove('sg'); };
-      if (q('.pe')) q('.pe').onchange = (ev) => { ev.target.value = fixTime(ev.target.value); ed().end = ev.target.value; ev.target.classList.remove('sg'); };
-      if (q('.bsave')) q('.bsave').onclick = () => runJobs([editJob(r, false)].filter(Boolean), '保存');
-      if (q('.bsa')) q('.bsa').onclick = () => runJobs([editJob(r, true)].filter(Boolean), '保存して承認');
-      if (q('.jump')) q('.jump').onclick = (ev) => {
+      const r = ROWS.find((x) => x.workId === tr.dataset.id);
+      tr.querySelector('.jump').onclick = (ev) => {
         ev.preventDefault();
+        if (!r || !r.tr) return;
+        // 絞り込みで隠れている行なら、絞り込みを外してから移る
+        if (r.tr.style.display === 'none') { settle(); rowFilter = null; shiftFilter = null; applyFilter(); renderBar(); renderHead(); }
+        panel.classList.remove('open');
         document.querySelectorAll('tr.hba-hl').forEach((x) => x.classList.remove('hba-hl'));
         r.tr.classList.add('hba-hl');
         r.tr.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        setTimeout(() => r.tr.classList.remove('hba-hl'), 2500);
       };
     });
-    renderFoot(view);
   }
 
   function rowHtml(r, withCheck) {
