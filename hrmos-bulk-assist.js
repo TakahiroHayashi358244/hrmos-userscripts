@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.18.1（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.18.2（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -699,12 +699,12 @@
       return;
     }
     $('#hba-tabs').innerHTML = TABS.map(([k, l, c]) =>
-      `<div data-t="${k}" class="${c} ${curTab === k ? 'on' : ''}">${l}<span class="n">${ROWS.filter((r) => inTab(r, k)).length}</span></div>`).join('');
+      `<div data-t="${k}" class="${c} ${curTab === k ? 'on' : ''}">${l}<span class="n">${ROWS.filter((r) => inTab(r, k) && inShift(r)).length}</span></div>`).join('');
     $('#hba-tabs').querySelectorAll('div').forEach((d) => (d.onclick = () => { curTab = d.dataset.t; render(); }));
     $('#hba-guide').style.display = 'none';
     $('#hba-foot').style.display = 'none';
 
-    const view = ROWS.filter((r) => inTab(r, curTab));
+    const view = ROWS.filter((r) => inTab(r, curTab) && inShift(r));
     const body = $('#hba-body');
     if (!view.length) { body.innerHTML = '<div class="empty">なし</div>'; return; }
     const head = { off: '内容', start: '合わせる時刻', brk: '内容', end: '入れる時刻', ok: '', done: '内容', wait: '' }[curTab];
