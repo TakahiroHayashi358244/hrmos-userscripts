@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.21.1（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.21.2（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -495,7 +495,7 @@
   const style = document.createElement('style');
   style.textContent = `
   #hba-toggle{position:fixed;right:12px;bottom:12px;z-index:99999;background:#2f6fde;color:#fff;border:none;border-radius:6px;padding:8px 14px;font-size:13px;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.2)}
-  #hba-panel{position:fixed;top:60px;right:12px;bottom:12px;width:1060px;max-width:calc(100vw - 24px);z-index:99998;background:#fff;border:1px solid #d0d5dd;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.18);display:none;flex-direction:column;font-size:13px;color:#222}
+  #hba-panel{position:fixed;top:60px;right:12px;bottom:12px;width:660px;max-width:calc(100vw - 24px);z-index:99998;background:#fff;border:1px solid #d0d5dd;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.18);display:none;flex-direction:column;font-size:13px;color:#222}
   #hba-panel.open{display:flex}
   #hba-panel .hd{padding:8px 14px;border-bottom:1px solid #e5e7eb;display:flex;gap:8px;align-items:center}
   #hba-panel .hd b{font-size:15px}
@@ -585,7 +585,9 @@
   toggle.onclick = async () => {
     panel.classList.toggle('open');
     if (!panel.classList.contains('open')) return;
-    if (!PEND.at && !pendScanning) pendAsk = true;
+    // 承認済などの列ができる前に保存した結果なら、読み込み直しを勧める
+    const old = Object.values(PEND.days || {}).some((c) => c.done === undefined);
+    if ((!PEND.at || old) && !pendScanning) pendAsk = true;
     render();
   };
   $('#hba-close').onclick = () => panel.classList.remove('open');
