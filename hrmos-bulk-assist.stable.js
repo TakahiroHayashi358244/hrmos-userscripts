@@ -1,10 +1,12 @@
-// HRMOS勤怠 一括アシスト 本体 v5.25.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.31.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
+  // 一括承認の一覧の画面だけで動かす（鉛筆から移った修正画面など、URLの途中に bulk_approvals が付くだけの画面では何も出さない）
+  if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.25.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.31.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -15,16 +17,19 @@
     roundEndMin: 15,        // 退勤打刻の切り捨て単位(分)
     baseUnitMin: 30,        // 基準のない人：打刻をこの単位で切り上げて出勤時刻にする
     lateUnitMin: 15,        // 遅刻した人：打刻をこの単位で切り上げて出勤時刻にする
-    learnDays: 14,          // 「過去から学習」でさかのぼる日数
-    pendDays: 14,           // 「未承認の日」でさかのぼる日数
+    learnDays: 31,          // 「過去から学習」でさかのぼる日数
+    pendDays: 31,           // 「未承認の日」でさかのぼる日数
     showAll: true,
     fullSpanMin: 480,       // 出勤〜退勤がこの分数以上ならフルタイム（休憩1時間）
     shortSpanMax: 360,      // 出勤〜退勤がこの分数以下ならショートタイム（休憩なし）
-    breakStart: '12:00',    // フルタイムの休憩開始（勤務時間に収まらないときは勤務の真ん中）          // 2ページ目以降の行も今の表に付け足して全件を1画面に表示
+    breakStart: '12:00',    // フルタイムの休憩開始（勤務時間に収まらないときは勤務の真ん中）
+    nightBreakStart: '01:30', // 夜勤（日またぎ）のフルタイムの休憩開始（翌日の時刻）          // 2ページ目以降の行も今の表に付け足して全件を1画面に表示
     dryRun: !window.__HBA_DIST, // 試行モード：送信内容をログに出すだけ（配布版は最初から本番）
   };
   let S = (() => { try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}')); } catch (e) { return Object.assign({}, DEFAULTS); } })();
   const saveSettings = () => localStorage.setItem(LS_SETTINGS, JSON.stringify(S));
+  if (S.learnDays === 14) S.learnDays = 31; // 前の初期値（14日）のままなら31日にする
+  if (S.pendDays === 14) S.pendDays = 31;
 
   /* ================= ユーティリティ ================= */
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -58,6 +63,7 @@
   })();
 
   /* ================= 表の読み取り ================= */
+  const tm = (td, k) => txt(td?.querySelector(k)).replace(/^翌\s*/, '');
   function readRows(root = document, live = true, page = 1) {
     const table = root.getElementById('editGraphTable');
     if (!table) return [];
@@ -81,8 +87,10 @@
         name: txt(nameTd.querySelector('a')),
         kubunActual: txt(kub?.querySelector('.item01')),
         kubunPlan: txt(kub?.querySelector('.item02')),
-        startReg: txt(st?.querySelector('.item01')), startPunch: txt(st?.querySelector('.item02')),
-        endReg: txt(en?.querySelector('.item01')), endPunch: txt(en?.querySelector('.item02')),
+        // 日またぎの時刻は「翌 06:35」と出るので、「翌」を外して時刻だけにし、翌日かどうかは別に持つ
+        startReg: tm(st, '.item01'), startPunch: tm(st, '.item02'),
+        endReg: tm(en, '.item01'), endPunch: tm(en, '.item02'),
+        endNext: /翌/.test(txt(en?.querySelector('.item01')) || txt(en?.querySelector('.item02'))),
         rest: restIdx >= 0 ? txt(tr.children[restIdx]) : '',
         memo: txt(tr.querySelector('td.cellMemo')),
         approveBtn: live ? (btnTd?.querySelector('a.btnApproval') || null) : null,
@@ -337,17 +345,29 @@
     try { return enrich(readRows(doc, false)); } finally { isTodayPage = keep; }
   };
   let pendScanning = false;
-  async function scanPend() {
+  // 読み込む日を決める。full でなければ、未承認が0件で確定している日（昨日より前）は読み直さない
+  const pendTargets = (full) => {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const y = new Date(today); y.setDate(y.getDate() - 1);
+    const yds = ymd(y);
+    const all = [];
+    for (let i = 0; i <= S.pendDays; i++) { const d = new Date(today); d.setDate(d.getDate() - i); all.push(ymd(d)); }
+    const need = all.filter((ds) => {
+      if (full || ds === pageDate) return true;
+      const c = PEND.days && PEND.days[ds];
+      return !c || c.done === undefined || c.n > 0 || ds >= yds;
+    });
+    return { all, need };
+  };
+  async function scanPend(full = false) {
     if (pendScanning || !pageDate) return;
     pendScanning = true; drawDays();
-    const today = new Date(); today.setHours(0, 0, 0, 0);
-    const days = {};
+    const { all, need } = pendTargets(full);
     try {
-      for (let i = 0; i <= S.pendDays; i++) {
+      for (let i = 0; i < need.length; i++) {
         if (!pendScanning) break;
-        const d = new Date(today); d.setDate(d.getDate() - i);
-        const ds = ymd(d);
-        setStatus(`未承認を確認中 ${ds.slice(5).replace('-', '/')}（${i + 1}/${S.pendDays + 1}日）`);
+        const ds = need[i];
+        setStatus(`未承認を確認中 ${ds.slice(5).replace('-', '/')}（${i + 1}/${need.length}日）`);
         let rows;
         if (ds === pageDate) rows = null;
         else {
@@ -361,13 +381,12 @@
           }
           await sleep(300);
         }
-        days[ds] = rows ? countRows(rows) : countRows(ROWS, true);
-        PEND = { at: Date.now(), days: Object.assign({}, PEND.days, days) }; savePend(); drawDays();
+        PEND = { at: Date.now(), days: Object.assign({}, PEND.days, { [ds]: rows ? countRows(rows) : countRows(ROWS, true) }) }; savePend(); drawDays();
       }
       // 範囲外になった古い日は消す
-      const keep = new Set(Object.keys(days));
+      const keep = new Set(all);
       Object.keys(PEND.days || {}).forEach((k) => { if (!keep.has(k)) delete PEND.days[k]; });
-      savePend();
+      PEND.at = Date.now(); savePend();
     } catch (e) { log(`未承認の日の確認に失敗：${e.message}`); }
     finally { pendScanning = false; setStatus(''); drawDays(); renderBar(); }
   }
@@ -407,8 +426,16 @@
     if (active && isTime(sT) && isTime(eT)) {
       const s = toMin(sT), en = toMin(eT);
       const rest = isTime(r.rest) ? toMin(r.rest) : 0;
-      if (en <= s) r.brk = { check: true, why: '日またぎ：休憩は手動で確認' };
-      else {
+      if (en <= s || r.endNext) {
+        // 夜勤（日またぎ）：フルタイムは翌日の決まった時刻から1時間、ショートは休憩なし、それ以外は要確認
+        const e2 = en + 1440, span = e2 - s;
+        const nb = toMin(S.nightBreakStart);
+        const nbAbs = nb === null ? null : (nb < s ? nb + 1440 : nb); // 出勤より前の時刻なら翌日として扱う
+        const exp = span >= S.fullSpanMin ? 60 : span <= S.shortSpanMax ? 0 : null;
+        const fits = nbAbs !== null && nbAbs >= s + 60 && nbAbs + 60 <= e2 - 30;
+        if (exp === null || (exp && !fits)) r.brk = { check: true, why: `日またぎ・勤務${dur(span)}・休憩${dur(rest)}：要確認` };
+        else if (rest !== exp) r.brk = { need: true, exp, night: exp ? nbAbs >= 1440 : false, times: exp ? [toHHMM(nbAbs % 1440), toHHMM((nbAbs + 60) % 1440)] : null, why: exp ? `夜勤フルタイム（勤務${dur(span)}）：休憩1時間` : `夜勤ショート（勤務${dur(span)}）：休憩なし` };
+      } else {
         const span = en - s;
         const exp = span >= S.fullSpanMin ? 60 : span <= S.shortSpanMax ? 0 : null;
         if (exp === null) r.brk = { check: true, why: `勤務${dur(span)}・休憩${dur(rest)}：要確認`, times: breakTimes(s, en) };
@@ -439,7 +466,7 @@
     if ((!step || step === 'start') && (r.needStart || ag.start) && isTime(startVal(r))) e.start = startVal(r);
     if (!step || step === 'brk') {
       const v = brkVal(r);
-      if (r.brk && (v === 'full' || v === 'none')) { e.brk = v; if (v === 'full') [e.brkStart, e.brkEnd] = r.brk.times || breakTimes(toMin(r.startReg), toMin(endVal(r))); }
+      if (r.brk && (v === 'full' || v === 'none')) { e.brk = v; if (v === 'full') { [e.brkStart, e.brkEnd] = r.brk.times || breakTimes(toMin(r.startReg), toMin(endVal(r))); e.brkNext = !!r.brk.night; } }
     }
     if ((!step || step === 'end') && (r.endFix || ag.end) && isTime(endVal(r))) e.end = endVal(r);
     return e;
@@ -635,6 +662,7 @@
     ['fullSpanMin', 'フルタイムとみなす勤務の長さ(分・以上)'],
     ['shortSpanMax', 'ショートタイムとみなす勤務の長さ(分・以下)'],
     ['breakStart', 'フルタイムの休憩開始時刻'],
+    ['nightBreakStart', '夜勤の休憩開始時刻（翌日）'],
   ];
   const setBox = $('#hba-set');
   $('#hba-setbtn').onclick = () => {
@@ -732,7 +760,7 @@
         <div class="sm-left ${PEND.at ? (left ? 'ng' : 'ok') : ''}"><span>当日以外の未承認</span><b>${PEND.at ? left : '-'}</b><span>件</span></div>
         <span class="sm-at">${pendScanning ? esc(statusText) : atTxt}</span>
       </div>
-      ${pendAsk && !pendScanning ? `<div class="sm-ask">過去${S.pendDays}日分を1日ずつ読み込みます。HRMOSが重いと数分かかります。<span><button type="button" class="p sm-go">実行</button><button type="button" class="sm-no">やめる</button></span></div>` : ''}
+      ${pendAsk && !pendScanning ? (() => { const t = pendTargets(false); return `<div class="sm-ask">${t.need.length}日分を読み込みます。${t.need.length > 3 ? 'HRMOSが重いと数分かかります。' : ''}<span><button type="button" class="p sm-go">実行</button>${t.need.length < t.all.length ? `<button type="button" class="sm-all">全部（${t.all.length}日）</button>` : ''}<button type="button" class="sm-no">やめる</button></span></div>`; })() : ''}
       ${list.length ? `<table class="sm-tbl"><thead><tr><th>日付</th>${SM_COLS.map(([, l, c]) => `<th class="${c}">${l}</th>`).join('')}</tr></thead><tbody>
         ${list.map(([ds, c]) => {
           const d = new Date(ds + 'T00:00:00');
@@ -745,7 +773,8 @@
           return `<tr class="${cls}" data-href="${esc(dayUrl(ds))}"><td>${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）${ds === today ? '<span class="sm-tag">当日</span>' : ''}</td>
             ${SM_COLS.map(([k]) => cell(k)).join('')}</tr>`;
         }).join('')}</tbody></table>` : ''}`;
-    const go = body.querySelector('.sm-go'), no = body.querySelector('.sm-no');
+    const go = body.querySelector('.sm-go'), no = body.querySelector('.sm-no'), allb = body.querySelector('.sm-all');
+    if (allb) allb.onclick = () => { pendAsk = false; scanPend(true); };
     if (go) go.onclick = () => { pendAsk = false; scanPend(); };
     if (no) no.onclick = () => { pendAsk = false; renderPanel(); };
     body.querySelectorAll('tr[data-href]').forEach((tr) => (tr.onclick = () => {
@@ -823,7 +852,7 @@
     });
   }
 
-  const OFF_KINDS = ['公休', '有休', '欠勤'];
+  const OFF_KINDS = ['公休', '有休'];
   const offVal = (r) => (edits[r.workId] && edits[r.workId].kubun) || S.offDefault || '公休';
   function renderOff(view, body) {
     body.innerHTML = `<table><thead><tr>
@@ -920,6 +949,35 @@
     return { r, edit: true, approve, e, run: () => submitEdit(r, e, approve) };
   }
 
+  /* ================= 保存できたかの確認 ================= */
+  // HRMOSは保存しても修正画面を返すことがあるので、送った値が修正画面に入っているかで判断する
+  const CHECK_FIELDS = ['work[segment_id]', 'work[start_at_str]', 'work[end_at_str]', 'work[break_1_start_at_str]', 'work[break_1_end_at_str]',
+    'work[break_2_start_at_str]', 'work[break_2_end_at_str]', 'breaks[0][start_at_str]', 'breaks[0][end_at_str]', 'work[comment]'];
+  const msgOf = (doc) => {
+    const pick = (els) => els.map((e) => txt(e)).filter((t) => t && t.length < 300).filter((t, i, a) => a.indexOf(t) === i);
+    let m = pick([...doc.querySelectorAll('#error_explanation, .errorExplanation, .alert-danger, .alert, .flash, #flash, .notice, .error, .errors, [class*="error"], [class*="alert"], [class*="warn"]')]);
+    // 見つからなければ、エラーらしい文言の行を拾う
+    if (!m.length) m = pick([...doc.body.querySelectorAll('*')].filter((e) => !e.children.length && /(してください|できません|エラー|不正|必須|範囲外|重複|超え|入力され|正しく)/.test(e.textContent || '') && !e.closest('script,style,option,select,label')));
+    return m.slice(0, 3).join(' / ');
+  };
+  async function confirmSaved(r, fd, res2, approve) {
+    const doc2 = new DOMParser().parseFromString(await res2.text(), 'text/html');
+    const msg = msgOf(doc2);
+    if (!res2.ok) throw new Error((msg || `HTTP ${res2.status}`).slice(0, 150));
+    if (approve) return; // 承認は右端の欄が「承認取消」に変わったかで確かめる
+    const doc3 = new DOMParser().parseFromString(await (await fetch(r.editUrl, { credentials: 'include' })).text(), 'text/html');
+    const f3 = doc3.getElementById('work_form');
+    if (!f3) return; // 修正画面が開けない（締めた後など）ときは、送った結果を信じる
+    const same = (n) => {
+      const el = f3.querySelector(`[name="${CSS.escape(n)}"]`);
+      if (!el || !fd.has(n)) return true;
+      const a = String(fd.get(n) || '').trim(), b = String(el.value || '').trim();
+      return /_at_str/.test(n) ? fixTime(a) === fixTime(b) : a === b;
+    };
+    const diff = CHECK_FIELDS.filter((n) => !same(n));
+    if (diff.length) throw new Error(('保存されていません' + (msg ? '：' + msg : `（${diff.map((n) => n.replace(/^work\[|\]$|_at_str/g, '')).join('、')}）`)).slice(0, 150));
+  }
+
   /* ================= HRMOSへの反映 ================= */
   // 修正画面を裏で取得し、フォームの値を書き換えて送信する
   async function submitEdit(r, e, approve) {
@@ -941,6 +999,12 @@
         if (!opt) throw new Error(`勤務区分「${e.kubun}」が選択肢にありません`);
         fd.set('work[segment_id]', opt.value);
         changes.push(`区分 ${curKubun}→${e.kubun}`);
+        // HRMOSの画面で区分を休みに変えたときと同じく、時刻・休憩を空にして「休日」の印を付ける
+        if (/休/.test(e.kubun)) {
+          ['work[start_at_str]', 'work[end_at_str]', 'work[break_1_start_at_str]', 'work[break_1_end_at_str]', 'work[break_2_start_at_str]', 'work[break_2_end_at_str]'].forEach((n) => { if (fd.has(n)) fd.set(n, ''); });
+          ['start', 'end', 'break_1_start', 'break_1_end', 'break_2_start', 'break_2_end'].forEach((k) => { fd.delete(`next_day_${k}`); if (fd.has(`work[next_day_${k}]`)) fd.set(`work[next_day_${k}]`, ''); });
+          if (fd.has('holiday')) fd.set('holiday', 'true');
+        } else if (fd.has('holiday')) fd.set('holiday', 'false');
       }
       const curStart = form.querySelector('#work_start_at_str')?.value || '';
       const curEnd = form.querySelector('#work_end_at_str')?.value || '';
@@ -950,7 +1014,14 @@
         const names = ['work[break_1_start_at_str]', 'work[break_1_end_at_str]', 'work[break_2_start_at_str]', 'work[break_2_end_at_str]', 'breaks[0][start_at_str]', 'breaks[0][end_at_str]'];
         const before = names.filter((n) => fd.get(n)).map((n) => `${n.replace(/_at_str/, '').replace(/^work\[|\]$/g, '')}=${fd.get(n)}`).join(' ') || 'なし';
         names.forEach((n) => { if (fd.has(n)) fd.set(n, ''); });
+        // 空にした休憩の「翌日」も外す（あとで1時間を入れるときは下で付け直す）
+        ['break_1_start', 'break_1_end', 'break_2_start', 'break_2_end'].forEach((k) => { fd.delete(`next_day_${k}`); if (fd.has(`work[next_day_${k}]`)) fd.set(`work[next_day_${k}]`, '0'); });
         if (e.brk === 'full') {
+          // 夜勤の休憩は、開始・終了に「翌日」を付ける（HRMOSの画面のチェックと同じ：あり=1／なし=0）
+          ['start', 'end'].forEach((k) => {
+            if (e.brkNext) fd.set(`next_day_break_1_${k}`, '1'); else fd.delete(`next_day_break_1_${k}`);
+            if (fd.has(`work[next_day_break_1_${k}]`)) fd.set(`work[next_day_break_1_${k}]`, e.brkNext ? '1' : '0');
+          });
           fd.set('work[break_1_start_at_str]', e.brkStart);
           fd.set('work[break_1_end_at_str]', e.brkEnd);
           changes.push(`休憩 [${before}]→${e.brkStart}〜${e.brkEnd}`);
@@ -958,7 +1029,9 @@
       }
       const s = e.start || curStart, en = e.end || curEnd;
       if (isTime(s) && isTime(en) && toMin(en) <= toMin(s) && !form.querySelector('#next_day_end')?.checked) {
-        throw new Error('退勤が出勤より前です（日またぎは手動で修正してください）');
+        // 打刻が「翌」の退勤なら、退勤に「翌日」を付けて送る（HRMOSの画面で翌日にチェックしたのと同じ）
+        if (e.end && r.endNext) { fd.set('next_day_end', '1'); fd.set('work[next_day_end]', '1'); changes.push('退勤 翌日'); }
+        else throw new Error('退勤が出勤より前です（日またぎは修正画面で直してください）');
       }
 
       const btn = form.querySelector(approve ? '#approved_button' : '#submit_button');
@@ -971,12 +1044,7 @@
       const res2 = await fetch(new URL(form.getAttribute('action'), location.origin), {
         method: 'POST', body: fd, credentials: 'include', signal: ctl.signal,
       });
-      const doc2 = new DOMParser().parseFromString(await res2.text(), 'text/html');
-      const err = doc2.querySelector('#error_explanation, .errorExplanation, .field_with_errors, .alert-danger');
-      const stillEdit = /\/edit\//.test(res2.url) || !!doc2.getElementById('work_form');
-      if (!res2.ok || (err && txt(err)) || stillEdit) {
-        throw new Error('保存できませんでした：' + (txt(err) || `HTTP ${res2.status}`).slice(0, 150));
-      }
+      try { await confirmSaved(r, fd, res2, approve); } catch (e) { throw new Error('保存できませんでした：' + e.message); }
       log(`完了：${label}`);
       return 'ok';
     } finally { clearTimeout(timer); }
@@ -1028,7 +1096,7 @@
     const ed = edits[id] || {};
     if (e.kubun) { d.off = e.kubun; delete ag.off; delete ed.kubun; }
     if (e.start) { d.start = e.start; delete ag.start; delete ed.start; }
-    if (e.brk) { d.brk = e.brk === 'full' ? `1時間（${e.brkStart}〜${e.brkEnd}）` : 'なし'; delete ag.brk; delete ed.brk; }
+    if (e.brk) { d.brk = e.brk === 'full' ? `1時間（${e.brkNext ? '翌 ' : ''}${e.brkStart}〜${e.brkEnd}）` : 'なし'; delete ag.brk; delete ed.brk; }
     if (e.end) { d.end = e.end; delete ag.end; delete ed.end; }
     patchRow(r, e);
     savedNow.add(id);
@@ -1065,6 +1133,8 @@
   };
   const dryNote = {};   // workId -> 試行した内容
   const doneNote = {};  // workId -> 保存した内容（再読込までの表示用）
+  const fixBusy = {};   // workId -> 小窓から送っている最中のボタン名（登録する／差し戻す／承認する）
+  const errNote = {};   // workId -> 失敗した理由
   async function runJobs(jobs, label, opts = {}) {
     if (running) {
       if (opts.quick) {
@@ -1091,6 +1161,7 @@
         // 承認したときは、右の本物のボタンが「承認取消」に変わったのを確かめてから完了にする
         if (j.approve && (res === 'ok' || res === 'dry')) await showApprovedCell(j.r, res);
         ok++;
+        if (j.after) { if (res === 'ok') sent++; j.after(res); } else
         // 試行モードでも、画面の見た目は本番と同じにする（HRMOSには送らない）
         if ((res === 'ok' || res === 'dry') && !j.approve && j.e && hasPending(j.e)) {
           // 登録だけ：その項目だけ「登録済」にして、行は残す
@@ -1104,8 +1175,9 @@
           if (j.approve) approvedNow.add(j.r.workId);
         }
       } catch (e) {
-        ng++; rowState[j.r.workId] = 'err';
+        ng++; rowState[j.r.workId] = 'err'; errNote[j.r.workId] = e.message;
         log(`失敗：${j.r.empNo} ${j.r.name}　${e.message}`);
+        if (j.fail) j.fail(e);
       }
       busyIds.delete(j.r.workId); renderOne(j.r);
       const c = $('#hba-foot .sub'); if (c) c.textContent = `処理中 ${i + 1}/${jobs.length}`;
@@ -1365,6 +1437,7 @@
   #hba-edit .pb{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
   #hba-edit .pbtn{height:34px;padding:0 18px;border:1px solid #cbd5e1;border-radius:4px;background:#fff;cursor:pointer;font-size:14px}
   #hba-edit .pbtn.p{background:#2f6fde;border-color:#2f6fde;color:#fff}
+  #hba-edit .pbtn.dk{background:#666;border-color:#666;color:#fff}
   #hba-edit .pbtn:disabled{opacity:.5;cursor:default}
   .hba-in .hba-l{flex-wrap:nowrap !important;align-items:center}
   .hba-in .hba-grid{display:grid;grid-template-columns:max-content max-content max-content;gap:4px 6px;align-items:center}
@@ -1396,7 +1469,7 @@
       return `<span class="tg g">${esc(doneNote[r.workId] || '処理済')}</span>`;
     }
     if (r.approved) return '';
-    const err = rowState[r.workId] === 'err' ? item('<span class="tg w">失敗（ログ参照）</span>') : '';
+    const err = rowState[r.workId] === 'err' ? item(`<span class="tg w" title="${esc(errNote[r.workId] || '')}">失敗：${esc((errNote[r.workId] || 'ログ参照').slice(0, 40))}</span>`) : '';
     const rows = [];
     const pe = pendingEdit(r);
     const pending = !!(pe.kubun || pe.brk || pe.end); // 出勤だけなら「登録」、ほかの修正もあれば「承認」
@@ -1434,7 +1507,7 @@
           `<select class="hbk">
           ${v === '' ? '<option value="" selected>選んでください</option>' : ''}
           <option value="keep" ${v === 'keep' ? 'selected' : ''}>そのまま（確認済み）</option>
-          <option value="full" ${v === 'full' ? 'selected' : ''}>1時間${t[0] ? `（${t[0]}〜${t[1]}）` : ''}</option>
+          <option value="full" ${v === 'full' ? 'selected' : ''}>1時間${t[0] ? `（${r.brk.night ? '翌 ' : ''}${t[0]}〜${t[1]}）` : ''}</option>
           <option value="none" ${v === 'none' ? 'selected' : ''}>なし</option></select><span class="why">${esc(r.brk.why)}</span>`,
           '<button type="button" class="hsave" data-step="brk">登録</button>'));
       }
@@ -1445,15 +1518,22 @@
         `<input class="t hpe" placeholder="--:--" value="${esc(endVal(r))}"><span class="why">${esc(r.endFix ? r.endFix.why : '修正')}</span>`,
         '<button type="button" class="hsave" data-step="end">登録</button>'));
     }
-    if (dn.fix) rows.push(item('<span class="tg n">修正画面</span>', '<span class="tg g">登録済</span>', '<button type="button" class="hedit">修正</button>'));
+    if (fixBusy[r.workId]) rows.push(item('<span class="tg n">修正画面</span>', `<span class="tg n">${esc(fixBusy[r.workId].replace(/する$/, ''))}中</span>`));
+    else if (dn.fix) rows.push(item('<span class="tg n">修正画面</span>', '<span class="tg g">登録済</span>', '<button type="button" class="hedit">修正</button>'));
     r.otherIssues.forEach((i) => rows.push(item(`<span class="tg w">${esc(i)}</span>`)));
     if (rows.length) {
-      const act = `${isSelectable(r) ? ckBox(r) : ''}${pending ? '<button type="button" class="p hsa">承認</button>' : ''}`;
+      // 承認ボタン：直す内容が残っていても、すべて登録済でも、承認できる状態なら右端に出す
+      const canGo = !fixBusy[r.workId] && (pending || r.ready || (isSelectable(r) && !blockReason(r)));
+      const waitGo = !fixBusy[r.workId] && !r.canApprove && !isTodayPage && r.editUrl && !blockReason(r) && !r.needStart && !r.noShow;
+      const act = `${isSelectable(r) ? ckBox(r) : ''}${canGo && r.canApprove ? '<button type="button" class="p hsa">承認</button>' : waitGo ? '<button type="button" class="p hwa">承認</button>' : canGo ? '<button type="button" class="p hsa">承認</button>' : ''}`;
       return `<span class="hba-grid">${err}${rows.join('')}</span>${act ? `<span class="hba-act">${act}</span>` : ''}`;
     }
     if (r.ready) return `<span class="hba-grid">${err}${item('<span class="tg s-ok">⑤ 承認できます</span>')}</span><span class="hba-act">${ckBox(r)}<button type="button" class="p hsa">承認</button></span>`;
     if (r.working) return `<span class="tg n">勤務中</span>`;
-    if (!r.canApprove) return `<span class="tg n">申請待ち</span>`;
+    // 申請待ち：当日以外は、修正画面の［承認する］と同じ方法で承認できる
+    if (!r.canApprove) return !isTodayPage && r.editUrl
+      ? `<span class="hba-grid">${err}${item('<span class="tg n">申請待ち</span>')}</span><span class="hba-act"><button type="button" class="p hwa">承認</button></span>`
+      : `<span class="tg n">申請待ち</span>`;
     return err;
   }
 
@@ -1514,7 +1594,7 @@
       // 送信中・送信待ちの間も、文字はそのままでグレーにして残す
       const qa = queuedIds.has(r.workId) ? queuedIds.get(r.workId) : busyIds.has(r.workId) ? busyIds.get(r.workId) : null;
       if (qa !== null) {
-        box.querySelectorAll(qa ? '.hsa' : '.hsave, .hstsave').forEach((b) => { b.classList.add('hq'); b.disabled = true; });
+        box.querySelectorAll(qa ? '.hsa, .hwa' : '.hsave, .hstsave').forEach((b) => { b.classList.add('hq'); b.disabled = true; });
       }
       // 説明文は画面に出さず、直前の項目にマウスを乗せたときの表示に回す
       box.querySelectorAll('.why').forEach((w) => {
@@ -1559,6 +1639,7 @@
       box.querySelectorAll('.hstsave').forEach((b) => (b.onclick = () => one(stepJob(r, 'start', false), '出勤時刻の保存', '.hps')));
       if (q('.hsa')) q('.hsa').onclick = () => one(r.ready && !hasPending(pendingEdit(r)) ? { r, approve: true, run: () => putApprove(r) } : stepJob(r, null, true), r.ready && !hasPending(pendingEdit(r)) ? '承認' : '保存・承認');
       if (q('.happ')) q('.happ').onclick = () => one({ r, approve: true, run: () => clickApprove(r) }, '承認');
+      if (q('.hwa')) q('.hwa').onclick = () => one({ r, edit: true, approve: true, e: {}, run: () => submitEdit(r, {}, true) }, '承認');
     });
   }
   // 修正画面の入力欄を、一覧の上のポップアップに再現して登録・承認する
@@ -1574,7 +1655,7 @@
     document.getElementById('hba-edit')?.remove();
     const ov = document.createElement('div');
     ov.id = 'hba-edit';
-    ov.innerHTML = `<div class="box"><div class="hd"><b>${esc(r.empNo)} ${esc(r.name)}</b><span class="sub">打刻 ${esc(r.startPunch || '-')}〜${esc(r.endPunch || '-')}　休憩 ${esc(r.rest || '0:00')}</span><span style="flex:1"></span><button type="button" class="x">閉じる</button></div><div class="bd"><p class="ld">読み込み中…</p></div></div>`;
+    ov.innerHTML = `<div class="box"><div class="hd"><b>${esc(r.empNo)} ${esc(r.name)}</b><span class="sub">打刻 ${esc(r.startPunch || '-')}〜${esc(r.endPunch || '-')}　休憩 ${esc(r.rest || '0:00')}</span><span style="flex:1"></span><button type="button" class="x">戻る</button></div><div class="bd"><p class="ld">読み込み中…</p></div></div>`;
     document.body.appendChild(ov);
     const key = (e) => { if (e.key === 'Escape') close(); };
     const close = () => { ov.remove(); document.removeEventListener('keydown', key); };
@@ -1614,13 +1695,15 @@
         ${f('work[comment]') ? `<span class="pl">コメント</span><span class="pc" style="grid-column:span 2"><textarea class="pcm">${esc(f('work[comment]').value)}</textarea></span>` : ''}
       </div>
       <p class="er" hidden></p>
-      <div class="pb"><button type="button" class="pbtn p reg">登録</button></div>`;
+      <div class="pb"><button type="button" class="pbtn back">戻る</button>${form.querySelector('#submit_button') ? '<button type="button" class="pbtn p reg">登録する</button>' : ''}${form.querySelector('#reverted_button') ? '<button type="button" class="pbtn dk rev">差し戻す</button>' : ''}${form.querySelector('#approved_button') ? '<button type="button" class="pbtn p app">承認する</button>' : ''}</div>`;
     bd.querySelectorAll('input.pt').forEach((i) => {
       i.addEventListener('change', () => { i.value = fixTime(i.value); });
       i.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') ev.preventDefault(); });
     });
 
-    const submit = async (approve) => {
+    // mode：'add'（登録する）｜'reverted'（差し戻す）｜'approved'（承認する）。HRMOSの修正画面の3つのボタンと同じ
+    const submit = async (mode) => {
+      const approve = mode === 'approved';
       const er = bd.querySelector('.er');
       er.hidden = true;
       const fd = new FormData(form);
@@ -1630,61 +1713,86 @@
         if (v !== seg.value) changes.push(`区分 ${txt(seg.selectedOptions[0])}→${txt(bd.querySelector('.ps2').selectedOptions[0])}`);
         fd.set('work[segment_id]', v);
       }
+      let extraUsed = false;
       bd.querySelectorAll('input.pt').forEach((i) => {
         const n = i.dataset.n, v = i.value.trim();
         if (v && !isTime(v)) { i.classList.add('hba-bad'); }
+        // 休憩（追加）はHRMOSでは使うまで無効の欄。空のままなら送らない
+        if (f(n).disabled) { if (!v) return; extraUsed = true; }
         if ((f(n).value || '') !== v) changes.push(`${n.replace(/^work\[|\]$|_at_str/g, '')} ${f(n).value || '空'}→${v || '空'}`);
         fd.set(n, v);
       });
+      // 休憩（追加）を使うときは、HRMOSが「＋」で欄を足したときと同じ付属の値も送る
+      if (extraUsed) ['breaks[0][id]', 'breaks[0][idx]', 'breaks[0][auto]'].forEach((n) => { const h = f(n); if (h && !fd.has(n)) fd.set(n, h.value); });
       if (bd.querySelector('input.pt.hba-bad')) { er.textContent = '時刻は 08:00 の形で入れてください'; er.hidden = false; return; }
       bd.querySelectorAll('input[data-c]').forEach((c) => {
         const n = c.dataset.c;
-        if (c.checked) fd.set(n, '1'); else fd.delete(n);
+        const orig = f(n);
+        if (orig && orig.disabled && !extraUsed) return; // 使っていない休憩（追加）の「翌日」は送らない
+        if (orig && !orig.disabled && orig.checked === c.checked) return; // 変えていない「翌日」は、HRMOSの元の値のまま送る
+        if (c.checked) fd.set(n, orig && orig.value ? orig.value : '1'); else fd.delete(n);
         const h = f(`work[${n}]`);
-        if (h) fd.set(`work[${n}]`, c.checked ? onVal : '');
+        if (h) fd.set(`work[${n}]`, c.checked ? onVal : '0'); // チェックなしは HRMOS と同じく 0
       });
       if (bd.querySelector('.pcm')) fd.set('work[comment]', bd.querySelector('.pcm').value);
-      const btn = form.querySelector(approve ? '#approved_button' : '#submit_button');
-      if (!btn) { er.textContent = approve ? '「承認する」ボタンがありません' : '登録ボタンがありません'; er.hidden = false; return; }
+      // 「休日」の印：休みの区分なら true（時刻の「翌日」は空）、それ以外は false
+      if (seg && fd.has('holiday')) {
+        const hol = /休/.test(txt(bd.querySelector('.ps2').selectedOptions[0]));
+        fd.set('holiday', hol ? 'true' : 'false');
+        if (hol) ['start', 'end', 'break_1_start', 'break_1_end', 'break_2_start', 'break_2_end'].forEach((k) => { fd.delete(`next_day_${k}`); if (fd.has(`work[next_day_${k}]`)) fd.set(`work[next_day_${k}]`, ''); });
+      }
+      const BTN = { add: ['#submit_button', '登録する'], reverted: ['#reverted_button', '差し戻す'], approved: ['#approved_button', '承認する'] }[mode];
+      const btn = form.querySelector(BTN[0]);
+      if (!btn) { er.textContent = `「${BTN[1]}」ボタンがありません`; er.hidden = false; return; }
       fd.append(btn.name, btn.value);
-      const label = `${r.empNo} ${r.name}：${changes.join('、') || '変更なし'}${approve ? '＋承認' : ''}`;
-      bd.querySelectorAll('.pbtn').forEach((b) => (b.disabled = true));
-      try {
-        if (S.dryRun) log(`試行（送っていません）：${label}`);
-        else {
+      const label = `${r.empNo} ${r.name}：${changes.join('、') || '変更なし'}${mode === 'add' ? '' : '＋' + BTN[1]}`;
+      // 送るのは裏で行い、小窓はすぐ閉じる（行には「登録中」を出し、終わったら結果に変える）
+      const nv = (n) => { const i = bd.querySelector(`input.pt[data-n="${n}"]`); return i ? i.value.trim() : ''; };
+      const vals = { start: nv('work[start_at_str]'), end: nv('work[end_at_str]') };
+      fixBusy[r.workId] = BTN[1];
+      delete errNote[r.workId];
+      close();
+      runJobs([{
+        r, edit: true, approve, e: {},
+        run: async () => {
+          if (S.dryRun) { log(`試行（送っていません）：${label}`); return 'dry'; }
           const res2 = await fetch(new URL(form.getAttribute('action'), location.origin), { method: 'POST', body: fd, credentials: 'include' });
-          const doc2 = new DOMParser().parseFromString(await res2.text(), 'text/html');
-          const e2 = doc2.querySelector('#error_explanation, .errorExplanation, .field_with_errors, .alert-danger');
-          if (!res2.ok || (e2 && txt(e2)) || /\/edit\//.test(res2.url) || doc2.getElementById('work_form')) {
-            throw new Error((e2 && txt(e2)) || `HTTP ${res2.status}`);
-          }
+          await confirmSaved(r, fd, res2, mode !== 'add');
           log(`完了：${label}`);
-        }
-      } catch (e) {
-        er.textContent = '登録できませんでした：' + e.message.slice(0, 150); er.hidden = false;
-        bd.querySelectorAll('.pbtn').forEach((b) => (b.disabled = false));
-        return;
-      }
-      if (!approve) {
-        // 登録だけ：行は閉じずに「修正画面 登録済［修正］」を出し、選択や承認を続けられるようにする
-        (itemDone[r.workId] = itemDone[r.workId] || {}).fix = true;
-        const nv = (n) => { const i = bd.querySelector(`input.pt[data-n="${n}"]`); return i ? i.value.trim() : ''; };
-        patchRow(r, { start: nv('work[start_at_str]'), end: nv('work[end_at_str]') });
-        savedNow.add(r.workId);
-        close(); render();
-        return;
-      }
-      rowState[r.workId] = 'done';
-      doneNote[r.workId] = `修正 ${approve ? '承認済' : '登録済'}`;
-      checked.delete(r.workId); delete edits[r.workId];
-      if (approve) {
-        approvedNow.add(r.workId);
-        const sp = document.getElementById(`work_${r.workId}`);
-        if (sp) sp.innerHTML = '<span style="color:#067647">承認済</span>';
-      }
-      close(); render();
+          return 'ok';
+        },
+        after: () => {
+          delete fixBusy[r.workId];
+          if (mode === 'add') {
+            // 登録だけ：行は閉じずに「修正画面 登録済［修正］」を出し、選択や承認を続けられるようにする
+            (itemDone[r.workId] = itemDone[r.workId] || {}).fix = true;
+            patchRow(r, vals);
+            savedNow.add(r.workId);
+            return;
+          }
+          rowState[r.workId] = 'done';
+          doneNote[r.workId] = approve ? '修正 承認済' : '差し戻し済';
+          checked.delete(r.workId); delete edits[r.workId];
+          if (approve) approvedNow.add(r.workId);
+          else { const sp = document.getElementById(`work_${r.workId}`); if (sp) sp.innerHTML = '<span>差し戻し</span>'; }
+        },
+        fail: () => { delete fixBusy[r.workId]; },
+      }], `修正画面から${BTN[1]}`, { quick: true });
+      renderOne(r);
     };
-    bd.querySelector('.reg').onclick = () => submit(false);
+    const on = (c, fn) => { const b = bd.querySelector(c); if (b) b.onclick = fn; };
+    on('.reg', () => submit('add'));
+    on('.rev', () => submit('reverted'));
+    on('.app', () => submit('approved'));
+    // 勤務区分を休みに変えたら、HRMOSの画面と同じく時刻・休憩を空にする
+    const segSel = bd.querySelector('.ps2');
+    const isHolidayOpt = () => segSel && /休/.test(txt(segSel.selectedOptions[0]));
+    if (segSel) segSel.addEventListener('change', () => {
+      if (!isHolidayOpt()) return;
+      bd.querySelectorAll('input.pt').forEach((i) => (i.value = ''));
+      bd.querySelectorAll('input[data-c]').forEach((c) => (c.checked = false));
+    });
+    bd.querySelector('.back').onclick = close;
   }
   const renderOne = (r) => renderInline1(r);
   const renderInline1 = (r) => { const keep = ROWS; ROWS = [r]; renderInline(); ROWS = keep; };
@@ -1746,6 +1854,7 @@
   // 日またぎ（退勤が出勤より前の時刻）、または17時以降に始業する人を夜勤とみなす
   const isNight = (r) => {
     const s = r.startReg || r.startPunch, e = r.endReg || r.endPunch;
+    if (r.endNext) return true;
     if (isTime(s) && isTime(e) && toMin(e) <= toMin(s)) return true;
     return isTime(s) && toMin(s) >= 17 * 60;
   };
@@ -1862,10 +1971,11 @@
   updateMode();
   setTimeout(async () => {
     render(); await loadOtherPages(); render();
-    // 配布版：その事業所で初めて開いたときは、学習を自動で行う
+    // その日に初めて開いたときは、学習を自動で行う（まだ覚えていない日だけを読み足す）
     const AUTO_KEY = 'hba_autolearn_' + (new URL(location.href).searchParams.get('lodgment') || 'all');
-    if (window.__HBA_DIST && pageDate && !localStorage.getItem(AUTO_KEY)) {
-      localStorage.setItem(AUTO_KEY, String(Date.now()));
+    const todayKey = ymd(new Date());
+    if (pageDate && localStorage.getItem(AUTO_KEY) !== todayKey) {
+      localStorage.setItem(AUTO_KEY, todayKey);
       runLearn();
     }
   }, 800);
