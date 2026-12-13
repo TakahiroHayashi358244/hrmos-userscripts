@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.21.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.21.1（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -416,11 +416,13 @@
     }
     const be = edits[r.workId] && edits[r.workId].brk;
     if (r.brk && r.brk.check && be === 'keep') r.brk = null; // 「そのまま」で確認済み
+    const fixed = itemDone[r.workId] && itemDone[r.workId].fix; // 修正画面で登録済み
+    if (fixed && r.brk && r.brk.check) r.brk = null;
     // ⑤承認できるか
-    r.otherIssues = r.issues.filter((i) => !/退勤の打刻|時刻が未登録|遅れて打刻/.test(i) && !(r.noShow && /出勤の打刻がない/.test(i)));
+    r.otherIssues = fixed ? [] : r.issues.filter((i) => !/退勤の打刻|時刻が未登録|遅れて打刻/.test(i) && !(r.noShow && /出勤の打刻がない/.test(i)));
     r.ready = !r.approved && !r.noShow && !r.needStart && !r.brk && !r.endFix && !r.otherIssues.length && !r.working && r.canApprove;
   }
-  const brkVal = (r) => (edits[r.workId] && edits[r.workId].brk) || (r.brk && r.brk.need ? (r.brk.exp ? 'full' : 'none') : '');
+  const brkVal = (r) => (edits[r.workId] && edits[r.workId].brk) || (r.brk && r.brk.need ? (r.brk.exp ? 'full' : 'none') : r.brk && r.brk.check ? 'none' : '');
   const endVal = (r) => (edits[r.workId] && edits[r.workId].end) || (r.endFix && r.endFix.value) || '';
   // その行で保存する内容（step を指定するとその手順の分だけ）
   function pendingEdit(r, step) {
@@ -1360,8 +1362,11 @@
       if (r.brk.check) {
         // 要確認：修正画面の入力欄をこの画面の上に出して直す
         rows.push(item(`<span class="tg s-brk need">③ 休憩 ${esc(r.rest || '0:00')}</span>`,
-          `<button type="button" class="p hedit">修正画面</button><span class="why">${esc(r.brk.why)}</span>`,
-          '<button type="button" class="hkeep">そのまま</button>'));
+          `<select class="hbk">
+          <option value="none" ${v === 'none' ? 'selected' : ''}>休憩なし</option>
+          ${t[0] ? `<option value="full" ${v === 'full' ? 'selected' : ''}>1時間（${t[0]}〜${t[1]}）</option>` : ''}
+          <option value="keep" ${v === 'keep' ? 'selected' : ''}>そのまま（確認済み）</option></select><span class="why">${esc(r.brk.why)}</span><button type="button" class="hedit">修正画面</button>`,
+          '<button type="button" class="hsave" data-step="brk">登録</button>'));
       } else {
         rows.push(item(`<span class="tg s-brk">③ 休憩 ${esc(r.rest || '0:00')} →</span>`,
           `<select class="hbk">
@@ -1378,6 +1383,7 @@
         `<input class="t hpe" placeholder="--:--" value="${esc(endVal(r))}"><span class="why">${esc(r.endFix ? r.endFix.why : '修正')}</span>`,
         '<button type="button" class="hsave" data-step="end">登録</button>'));
     }
+    if (dn.fix) rows.push(item('<span class="tg n">修正画面</span>', '<span class="tg g">登録済</span>', '<button type="button" class="hedit">修正</button>'));
     r.otherIssues.forEach((i) => rows.push(item(`<span class="tg w">${esc(i)}</span>`, '<button type="button" class="hedit">修正画面</button>')));
     if (rows.length) {
       const act = `${isSelectable(r) ? ckBox(r) : ''}${pending ? '<button type="button" class="p hsa">承認</button>' : ''}`;
@@ -1538,7 +1544,7 @@
         ${f('work[comment]') ? `<span class="pl">コメント</span><span class="pc" style="grid-column:span 2"><textarea class="pcm">${esc(f('work[comment]').value)}</textarea></span>` : ''}
       </div>
       <p class="er" hidden></p>
-      <div class="pb"><button type="button" class="pbtn reg">登録</button><button type="button" class="pbtn p app">承認</button></div>`;
+      <div class="pb"><button type="button" class="pbtn p reg">登録</button></div>`;
     bd.querySelectorAll('input.pt').forEach((i) => {
       i.addEventListener('change', () => { i.value = fixTime(i.value); });
       i.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') ev.preventDefault(); });
@@ -1589,6 +1595,15 @@
         bd.querySelectorAll('.pbtn').forEach((b) => (b.disabled = false));
         return;
       }
+      if (!approve) {
+        // 登録だけ：行は閉じずに「修正画面 登録済［修正］」を出し、選択や承認を続けられるようにする
+        (itemDone[r.workId] = itemDone[r.workId] || {}).fix = true;
+        const nv = (n) => { const i = bd.querySelector(`input.pt[data-n="${n}"]`); return i ? i.value.trim() : ''; };
+        patchRow(r, { start: nv('work[start_at_str]'), end: nv('work[end_at_str]') });
+        savedNow.add(r.workId);
+        close(); render();
+        return;
+      }
       rowState[r.workId] = 'done';
       doneNote[r.workId] = `修正 ${approve ? '承認済' : '登録済'}`;
       checked.delete(r.workId); delete edits[r.workId];
@@ -1600,7 +1615,6 @@
       close(); render();
     };
     bd.querySelector('.reg').onclick = () => submit(false);
-    bd.querySelector('.app').onclick = () => submit(true);
   }
   const renderOne = (r) => renderInline1(r);
   const renderInline1 = (r) => { const keep = ROWS; ROWS = [r]; renderInline(); ROWS = keep; };
