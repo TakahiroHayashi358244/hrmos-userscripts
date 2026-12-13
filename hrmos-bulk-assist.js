@@ -1,10 +1,10 @@
-// HRMOS勤怠 一括アシスト 本体 v5.25.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.26.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.25.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.26.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -15,7 +15,7 @@
     roundEndMin: 15,        // 退勤打刻の切り捨て単位(分)
     baseUnitMin: 30,        // 基準のない人：打刻をこの単位で切り上げて出勤時刻にする
     lateUnitMin: 15,        // 遅刻した人：打刻をこの単位で切り上げて出勤時刻にする
-    learnDays: 14,          // 「過去から学習」でさかのぼる日数
+    learnDays: 31,          // 「過去から学習」でさかのぼる日数
     pendDays: 14,           // 「未承認の日」でさかのぼる日数
     showAll: true,
     fullSpanMin: 480,       // 出勤〜退勤がこの分数以上ならフルタイム（休憩1時間）
@@ -25,6 +25,7 @@
   };
   let S = (() => { try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}')); } catch (e) { return Object.assign({}, DEFAULTS); } })();
   const saveSettings = () => localStorage.setItem(LS_SETTINGS, JSON.stringify(S));
+  if (S.learnDays === 14) S.learnDays = 31; // 前の初期値（14日）のままなら31日にする
 
   /* ================= ユーティリティ ================= */
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -337,17 +338,29 @@
     try { return enrich(readRows(doc, false)); } finally { isTodayPage = keep; }
   };
   let pendScanning = false;
-  async function scanPend() {
+  // 読み込む日を決める。full でなければ、未承認が0件で確定している日（昨日より前）は読み直さない
+  const pendTargets = (full) => {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const y = new Date(today); y.setDate(y.getDate() - 1);
+    const yds = ymd(y);
+    const all = [];
+    for (let i = 0; i <= S.pendDays; i++) { const d = new Date(today); d.setDate(d.getDate() - i); all.push(ymd(d)); }
+    const need = all.filter((ds) => {
+      if (full || ds === pageDate) return true;
+      const c = PEND.days && PEND.days[ds];
+      return !c || c.done === undefined || c.n > 0 || ds >= yds;
+    });
+    return { all, need };
+  };
+  async function scanPend(full = false) {
     if (pendScanning || !pageDate) return;
     pendScanning = true; drawDays();
-    const today = new Date(); today.setHours(0, 0, 0, 0);
-    const days = {};
+    const { all, need } = pendTargets(full);
     try {
-      for (let i = 0; i <= S.pendDays; i++) {
+      for (let i = 0; i < need.length; i++) {
         if (!pendScanning) break;
-        const d = new Date(today); d.setDate(d.getDate() - i);
-        const ds = ymd(d);
-        setStatus(`未承認を確認中 ${ds.slice(5).replace('-', '/')}（${i + 1}/${S.pendDays + 1}日）`);
+        const ds = need[i];
+        setStatus(`未承認を確認中 ${ds.slice(5).replace('-', '/')}（${i + 1}/${need.length}日）`);
         let rows;
         if (ds === pageDate) rows = null;
         else {
@@ -361,13 +374,12 @@
           }
           await sleep(300);
         }
-        days[ds] = rows ? countRows(rows) : countRows(ROWS, true);
-        PEND = { at: Date.now(), days: Object.assign({}, PEND.days, days) }; savePend(); drawDays();
+        PEND = { at: Date.now(), days: Object.assign({}, PEND.days, { [ds]: rows ? countRows(rows) : countRows(ROWS, true) }) }; savePend(); drawDays();
       }
       // 範囲外になった古い日は消す
-      const keep = new Set(Object.keys(days));
+      const keep = new Set(all);
       Object.keys(PEND.days || {}).forEach((k) => { if (!keep.has(k)) delete PEND.days[k]; });
-      savePend();
+      PEND.at = Date.now(); savePend();
     } catch (e) { log(`未承認の日の確認に失敗：${e.message}`); }
     finally { pendScanning = false; setStatus(''); drawDays(); renderBar(); }
   }
@@ -732,7 +744,7 @@
         <div class="sm-left ${PEND.at ? (left ? 'ng' : 'ok') : ''}"><span>当日以外の未承認</span><b>${PEND.at ? left : '-'}</b><span>件</span></div>
         <span class="sm-at">${pendScanning ? esc(statusText) : atTxt}</span>
       </div>
-      ${pendAsk && !pendScanning ? `<div class="sm-ask">過去${S.pendDays}日分を1日ずつ読み込みます。HRMOSが重いと数分かかります。<span><button type="button" class="p sm-go">実行</button><button type="button" class="sm-no">やめる</button></span></div>` : ''}
+      ${pendAsk && !pendScanning ? (() => { const t = pendTargets(false); return `<div class="sm-ask">${t.need.length}日分を読み込みます。${t.need.length > 3 ? 'HRMOSが重いと数分かかります。' : ''}<span><button type="button" class="p sm-go">実行</button>${t.need.length < t.all.length ? `<button type="button" class="sm-all">全部（${t.all.length}日）</button>` : ''}<button type="button" class="sm-no">やめる</button></span></div>`; })() : ''}
       ${list.length ? `<table class="sm-tbl"><thead><tr><th>日付</th>${SM_COLS.map(([, l, c]) => `<th class="${c}">${l}</th>`).join('')}</tr></thead><tbody>
         ${list.map(([ds, c]) => {
           const d = new Date(ds + 'T00:00:00');
@@ -745,7 +757,8 @@
           return `<tr class="${cls}" data-href="${esc(dayUrl(ds))}"><td>${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）${ds === today ? '<span class="sm-tag">当日</span>' : ''}</td>
             ${SM_COLS.map(([k]) => cell(k)).join('')}</tr>`;
         }).join('')}</tbody></table>` : ''}`;
-    const go = body.querySelector('.sm-go'), no = body.querySelector('.sm-no');
+    const go = body.querySelector('.sm-go'), no = body.querySelector('.sm-no'), allb = body.querySelector('.sm-all');
+    if (allb) allb.onclick = () => { pendAsk = false; scanPend(true); };
     if (go) go.onclick = () => { pendAsk = false; scanPend(); };
     if (no) no.onclick = () => { pendAsk = false; renderPanel(); };
     body.querySelectorAll('tr[data-href]').forEach((tr) => (tr.onclick = () => {
@@ -1862,10 +1875,11 @@
   updateMode();
   setTimeout(async () => {
     render(); await loadOtherPages(); render();
-    // 配布版：その事業所で初めて開いたときは、学習を自動で行う
+    // その日に初めて開いたときは、学習を自動で行う（まだ覚えていない日だけを読み足す）
     const AUTO_KEY = 'hba_autolearn_' + (new URL(location.href).searchParams.get('lodgment') || 'all');
-    if (window.__HBA_DIST && pageDate && !localStorage.getItem(AUTO_KEY)) {
-      localStorage.setItem(AUTO_KEY, String(Date.now()));
+    const todayKey = ymd(new Date());
+    if (pageDate && localStorage.getItem(AUTO_KEY) !== todayKey) {
+      localStorage.setItem(AUTO_KEY, todayKey);
       runLearn();
     }
   }, 800);
