@@ -1,10 +1,10 @@
-// HRMOS勤怠 一括アシスト 本体 v5.26.2（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.26.3（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.26.2'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.26.3'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -938,8 +938,13 @@
   // HRMOSは保存しても修正画面を返すことがあるので、送った値が修正画面に入っているかで判断する
   const CHECK_FIELDS = ['work[segment_id]', 'work[start_at_str]', 'work[end_at_str]', 'work[break_1_start_at_str]', 'work[break_1_end_at_str]',
     'work[break_2_start_at_str]', 'work[break_2_end_at_str]', 'breaks[0][start_at_str]', 'breaks[0][end_at_str]', 'work[comment]'];
-  const msgOf = (doc) => [...doc.querySelectorAll('#error_explanation, .errorExplanation, .alert-danger, .alert, .flash, #flash, .notice, .error, .errors, [class*="error"]')]
-    .map((e) => txt(e)).filter((t) => t && t.length < 300).filter((t, i, a) => a.indexOf(t) === i).join(' / ');
+  const msgOf = (doc) => {
+    const pick = (els) => els.map((e) => txt(e)).filter((t) => t && t.length < 300).filter((t, i, a) => a.indexOf(t) === i);
+    let m = pick([...doc.querySelectorAll('#error_explanation, .errorExplanation, .alert-danger, .alert, .flash, #flash, .notice, .error, .errors, [class*="error"], [class*="alert"], [class*="warn"]')]);
+    // 見つからなければ、エラーらしい文言の行を拾う
+    if (!m.length) m = pick([...doc.body.querySelectorAll('*')].filter((e) => !e.children.length && /(してください|できません|エラー|不正|必須|範囲外|重複|超え|入力され|正しく)/.test(e.textContent || '') && !e.closest('script,style,option,select,label')));
+    return m.slice(0, 3).join(' / ');
+  };
   async function confirmSaved(r, fd, res2, approve) {
     const doc2 = new DOMParser().parseFromString(await res2.text(), 'text/html');
     const msg = msgOf(doc2);
@@ -1672,7 +1677,9 @@
       if (bd.querySelector('input.pt.hba-bad')) { er.textContent = '時刻は 08:00 の形で入れてください'; er.hidden = false; return; }
       bd.querySelectorAll('input[data-c]').forEach((c) => {
         const n = c.dataset.c;
-        if (c.checked) fd.set(n, '1'); else fd.delete(n);
+        const orig = f(n);
+        if (orig && orig.checked === c.checked) return; // 変えていない「翌日」は、HRMOSの元の値のまま送る
+        if (c.checked) fd.set(n, orig && orig.value ? orig.value : '1'); else fd.delete(n);
         const h = f(`work[${n}]`);
         if (h) fd.set(`work[${n}]`, c.checked ? onVal : '');
       });
