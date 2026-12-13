@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.35.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.36.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.35.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.36.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -769,6 +769,7 @@
   let ROWS = [];
   const checked = new Set();   // workId
   const chkStart = new Set();  // ② 出勤：「変更 ◯」にチェックした人
+  const checkedReg = new Set(); // 登録だけの人のチェック（workId）
   const preSel = new Set();    // 最初からチェックを付けた人（項目ごとの［登録］は出さない）
   const fixCount = (r) => [r.noShow, r.needStart, r.brk, r.endFix].filter(Boolean).length;
   const edits = {};            // workId -> {kubun,start,end}（ユーザーが触った値）
@@ -1439,6 +1440,9 @@
   .hba-in input.hrsv,.hba-in input.hround{flex:0 0 auto;min-width:15px;min-height:15px}
   .hba-in label.hsel input{width:14px;height:14px;margin:0}
   th .hba-head{display:flex;gap:6px;justify-content:flex-end;margin-top:4px}
+  th .hba-head .hg{display:inline-flex;gap:6px}
+  th .hba-head .hg-reg{margin-right:auto}
+  th .hba-head button:disabled{opacity:.45;cursor:default}
   th .hba-head button{font-size:12px;height:24px;padding:0 10px;border:1px solid #cbd5e1;border-radius:4px;background:#fff;cursor:pointer;font-weight:normal;white-space:nowrap}
   th .hba-head button.p{background:#2f6fde;border-color:#2f6fde;color:#fff}
   .hba-in input[type=checkbox]:not(.hrsv){width:12px;height:12px;margin:0}
@@ -1552,7 +1556,10 @@
     // 退勤済みの人・最初からチェックを付けた人は、項目ごとの［登録］を出さない（右側のボタンでまとめて行う）
     // 直す所が1つだけなら右側のボタンと同じ動きになるので出さない
     const noReg = !startOnlyReg(r) && (finished(r) || preSel.has(r.workId) || r.noShow || fixCount(r) <= 1);
-    const regBtn = (h) => (noReg ? '' : h);
+    // 登録だけの人は、最初の［登録］の左に登録用のチェックを置く
+    const regSel = startOnlyReg(r) && isSelectable(r);
+    let regCk = regSel;
+    const regBtn = (h) => { if (noReg) return ''; const c = regCk ? `<label class="hsel"><input type="checkbox" class="hckr" ${checkedReg.has(r.workId) ? 'checked' : ''}></label>` : ''; regCk = false; return c + h; };
     const doneLine = (cls, label, val, step) => item(`<span class="tg ${cls}">${label}</span>`, `<span class="tg g">${esc(val)} 登録済</span>`, `<button type="button" class="hfix" data-step="${step}">修正</button>`);
     if (dn.off && !ag.off) rows.push(doneLine('s-off', '① 休み', dn.off, 'off'));
     if (r.noShow || ag.off) {
@@ -1606,7 +1613,7 @@
       // 出勤時刻を変えるときは登録だけ（承認はしない）
       // 登録だけの人は、左の［登録］で行う。右側にはチェックだけ出す
       const regOnly = startOnlyReg(r);
-      const act = `${isSelectable(r) ? ckBox(r) : ''}${regOnly ? '' : canGo && r.canApprove ? '<button type="button" class="p hsa">承認</button>' : waitGo ? '<button type="button" class="p hwa">承認</button>' : canGo ? '<button type="button" class="p hsa">承認</button>' : ''}`;
+      const act = `${isSelectable(r) && !regOnly ? ckBox(r) : ''}${regOnly ? '' : canGo && r.canApprove ? '<button type="button" class="p hsa">承認</button>' : waitGo ? '<button type="button" class="p hwa">承認</button>' : canGo ? '<button type="button" class="p hsa">承認</button>' : ''}`;
       return `<span class="hba-grid">${err}${rows.join('')}</span>${act ? `<span class="hba-act">${act}</span>` : ''}`;
     }
     if (r.ready) return `<span class="hba-grid">${err}${item('<span class="tg s-ok">⑤ 承認できます</span>')}</span><span class="hba-act">${ckBox(r)}<button type="button" class="p hsa">承認</button></span>`;
@@ -1638,32 +1645,45 @@
     const th = [...table.querySelectorAll('th')].find((h) => norm(h.textContent).startsWith('備考'));
     if (!th) return;
     let box = th.querySelector('.hba-head');
-    if (!box) {
+    if (!box || !box.querySelector('.hg-reg')) {
+      if (box) box.remove();
       box = document.createElement('div');
       box.className = 'hba-head';
-      box.innerHTML = '<button type="button" class="hsall">全て選択</button><button type="button" class="p hsreg">選択を登録</button><button type="button" class="p hsapp">選択を承認</button>';
+      box.innerHTML = '<span class="hg hg-reg"><button type="button" class="hsall-r">全て選択</button><button type="button" class="p hsreg">選択を登録</button></span>' +
+        '<span class="hg hg-app"><button type="button" class="hsall">全て選択</button><button type="button" class="p hsapp">選択を承認</button></span>';
       th.appendChild(box);
     }
+    // 登録だけの人（左の［登録］）と、承認する人（右の［承認］）で、チェックも全て選択も分ける
     const vis = ROWS.filter((r) => r.live && r.tr && r.tr.style.display !== 'none' && isSelectable(r));
-    const allOn = vis.length && vis.every((r) => checked.has(r.workId));
-    box.querySelector('.hsall').textContent = allOn ? '選択を外す' : '全て選択';
-    box.querySelector('.hsall').onclick = () => { vis.forEach((r) => (allOn ? checked.delete(r.workId) : checked.add(r.workId))); render(); };
-    const ap = box.querySelector('.hsapp');
-    // 右端を、行の右側の［承認］ボタンの右端にそろえる
+    const visR = vis.filter((r) => startOnlyReg(r)), visA = vis.filter((r) => !startOnlyReg(r));
+    const allA = visA.length && visA.every((r) => checked.has(r.workId));
+    const allR = visR.length && visR.every((r) => checkedReg.has(r.workId));
+    const sa = box.querySelector('.hsall'), sr = box.querySelector('.hsall-r');
+    sa.textContent = allA ? '選択を外す' : '全て選択'; sa.disabled = !visA.length;
+    sa.onclick = () => { visA.forEach((r) => (allA ? checked.delete(r.workId) : checked.add(r.workId))); render(); };
+    sr.textContent = allR ? '選択を外す' : '全て選択'; sr.disabled = !visR.length;
+    sr.onclick = () => { visR.forEach((r) => (allR ? checkedReg.delete(r.workId) : checkedReg.add(r.workId))); render(); };
+    const ap = box.querySelector('.hsapp'), rg = box.querySelector('.hsreg');
+    // 右の組は行の右側の［承認］の右端に、左の組は行の左の［登録］の右端にそろえる
     requestAnimationFrame(() => {
-      const acts = [...document.querySelectorAll('#editGraphTable .hba-act')].filter((a) => a.offsetParent);
+      const shown = (sel) => [...document.querySelectorAll(sel)].filter((a) => a.offsetParent);
+      const acts = shown('#editGraphTable .hba-act');
       const act = acts.find((a) => a.querySelector('button')) || acts[0];
-      if (!act) return;
-      const cur = parseFloat(box.style.marginRight) || 0;
-      const d = box.getBoundingClientRect().right - act.getBoundingClientRect().right;
-      if (Math.abs(d) > 0.5) box.style.marginRight = `${Math.max(0, cur + d)}px`;
+      if (act) {
+        const cur = parseFloat(box.style.marginRight) || 0;
+        const d = box.getBoundingClientRect().right - act.getBoundingClientRect().right;
+        if (Math.abs(d) > 0.5) box.style.marginRight = `${Math.max(0, cur + d)}px`;
+      }
+      const g = box.querySelector('.hg-reg');
+      const rb = shown('#editGraphTable .hc-b button.hstsave, #editGraphTable .hc-b button.hsave')[0];
+      if (rb) {
+        const cur = parseFloat(g.style.marginLeft) || 0;
+        const d = rb.getBoundingClientRect().right - g.getBoundingClientRect().right;
+        if (Math.abs(d) > 0.5) g.style.marginLeft = `${Math.max(0, cur + d)}px`;
+      }
     });
-    // 登録だけの人（まだ退勤していない人の出勤時刻など）は［選択を登録］、それ以外は［選択を承認］
-    if (!box.querySelector('.hsreg')) { const b0 = document.createElement('button'); b0.type = 'button'; b0.className = 'p hsreg'; ap.before(b0); }
-    const rg = box.querySelector('.hsreg');
-    const sel = ROWS.filter((r) => inView(r) && checked.has(r.workId) && isSelectable(r));
-    const nr = sel.filter((r) => startOnlyReg(r)).length;
-    const na = sel.length - nr;
+    const nr = visR.filter((r) => checkedReg.has(r.workId)).length;
+    const na = visA.filter((r) => checked.has(r.workId)).length;
     rg.textContent = nr ? `選択を登録（${nr}）` : '選択を登録';
     rg.disabled = !nr || running;
     rg.onclick = () => registerSelected();
@@ -1672,7 +1692,7 @@
     ap.onclick = () => approveSelected();
   }
   function registerSelected() {
-    const jobs = ROWS.filter((r) => inView(r) && checked.has(r.workId) && isSelectable(r) && startOnlyReg(r)).map((r) => stepJob(r, null, false)).filter(Boolean);
+    const jobs = ROWS.filter((r) => inView(r) && checkedReg.has(r.workId) && isSelectable(r) && startOnlyReg(r)).map((r) => stepJob(r, null, false)).filter(Boolean);
     runJobs(jobs, '選択を登録');
   }
   function approveSelected() {
@@ -1729,6 +1749,7 @@
       // 入力欄の確定（フォーカスが外れたとき）は、押したボタンの動きを邪魔しないよう少し遅らせて書き直す
       const refreshLater = () => setTimeout(() => { if (!running) refresh(); }, 250);
       if (q('.hck')) q('.hck').onchange = (ev) => { ev.target.checked ? checked.add(id) : checked.delete(id); renderBar(); renderHead(); };
+      if (q('.hckr')) q('.hckr').onchange = (ev) => { ev.target.checked ? checkedReg.add(id) : checkedReg.delete(id); renderHead(); };
       if (q('.hkb')) q('.hkb').onchange = (ev) => { ed().kubun = ev.target.value; };
       if (q('.hps')) q('.hps').onchange = (ev) => { ev.target.value = fixTime(ev.target.value); ed().start = ev.target.value; checked.add(id); refreshLater(); };
       if (q('.hsc')) q('.hsc').onchange = (ev) => { ev.target.checked ? chkStart.add(id) : chkStart.delete(id); renderBar(); };
