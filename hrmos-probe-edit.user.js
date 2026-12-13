@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HRMOS勤怠 修正画面の調査（読み取りのみ）
 // @namespace    https://gworker.jp/
-// @version      1.1.3
+// @version      1.1.4
 // @description  一括承認画面から修正画面の作りを調べて書き出す。「テスト送信」だけは、HRMOSが必ず断る値を1回送る
 // @match        https://p.ieyasu.co/*bulk_approvals*
 // @grant        none
@@ -135,7 +135,9 @@
         .forEach(({ tr, p }) => out.push(`  ${p}P ${empNo(tr)}  出勤「${t1(tr)}」 退勤「${t2(tr)}」`));
       return;
     }
-    const hit = night.find(({ tr }) => tr.querySelector('td.cellDate a[href*="/edit/"]'));
+    // 「翌」付きの退勤がある人を優先して修正画面を読む（翌日にチェックが入った状態を見るため）
+    const withPen = night.filter(({ tr }) => tr.querySelector('td.cellDate a[href*="/edit/"]'));
+    const hit = withPen.find(({ tr }) => /翌/.test(t2(tr))) || withPen[0];
     if (!hit) { out.push('', '夜勤の行に鉛筆アイコンがないため、修正画面は読めませんでした。'); return; }
     const url = new URL(hit.tr.querySelector('td.cellDate a[href*="/edit/"]').getAttribute('href'), location.origin).href;
     const doc = parse(await (await fetch(url, { credentials: 'include' })).text());
