@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.33.4（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.33.5（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.33.4'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.33.5'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -787,7 +787,7 @@
     ROWS = allRows();
     // 初回は対象になる行にチェックを付けておく
     // 直す所が2つ以上ある人はチェックしない（1人ずつ確認する）
-    ROWS.filter((r) => (r.ready || (r.brk && r.brk.need) || (r.endFix && r.endFix.auto) || (r.noShow && !isTodayPage)) && fixCount(r) <= 1 && !(r.workId in rowState) && !checked.has('_init_' + r.workId)).forEach((r) => { checked.add(r.workId); checked.add('_init_' + r.workId); preSel.add(r.workId); });
+    ROWS.filter((r) => (r.ready || (r.brk && r.brk.need) || (r.endFix && r.endFix.auto) || r.noShow) && fixCount(r) <= 1 && !(r.workId in rowState) && !checked.has('_init_' + r.workId)).forEach((r) => { checked.add(r.workId); checked.add('_init_' + r.workId); preSel.add(r.workId); });
     renderInline();
     applyFilter();
     renderBar();
@@ -1546,7 +1546,7 @@
     const dn = itemDone[r.workId] || {};
     const ag = again[r.workId] || {};
     // 退勤済みの人・最初からチェックを付けた人は、項目ごとの［登録］を出さない（右側のボタンでまとめて行う）
-    const noReg = finished(r) || preSel.has(r.workId);
+    const noReg = finished(r) || preSel.has(r.workId) || r.noShow;
     const regBtn = (h) => (noReg ? '' : h);
     const doneLine = (cls, label, val, step) => item(`<span class="tg ${cls}">${label}</span>`, `<span class="tg g">${esc(val)} 登録済</span>`, `<button type="button" class="hfix" data-step="${step}">修正</button>`);
     if (dn.off && !ag.off) rows.push(doneLine('s-off', '① 休み', dn.off, 'off'));
