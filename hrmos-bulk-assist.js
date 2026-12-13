@@ -1,10 +1,10 @@
-// HRMOS勤怠 一括アシスト 本体 v5.21.3（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.22.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.21.3'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.22.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1315,6 +1315,8 @@
   .hba-in .hc-l,.hba-in .hc-c,.hba-in .hc-b{display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
   .hba-in .hba-act{margin-left:auto;display:inline-flex;gap:6px;align-items:center;flex:0 0 auto;align-self:center}
   .hba-in input.hba-bad{border-color:#e5484d !important;background:#fff1f1 !important}
+  .hba-in .tg.hopen{cursor:pointer;user-select:none}
+  .hba-in .tg.hopen:hover{box-shadow:inset 0 0 0 1px currentColor;filter:brightness(.97)}
   `;
   document.head.appendChild(inStyle);
   toggle.style.display = 'none';
@@ -1368,7 +1370,7 @@
           `<select class="hbk">
           <option value="none" ${v === 'none' ? 'selected' : ''}>休憩なし</option>
           ${t[0] ? `<option value="full" ${v === 'full' ? 'selected' : ''}>1時間（${t[0]}〜${t[1]}）</option>` : ''}
-          <option value="keep" ${v === 'keep' ? 'selected' : ''}>そのまま（確認済み）</option></select><span class="why">${esc(r.brk.why)}</span><button type="button" class="hedit">修正画面</button>`,
+          <option value="keep" ${v === 'keep' ? 'selected' : ''}>そのまま（確認済み）</option></select><span class="why">${esc(r.brk.why)}</span>`,
           '<button type="button" class="hsave" data-step="brk">登録</button>'));
       } else {
         rows.push(item(`<span class="tg s-brk">③ 休憩 ${esc(r.rest || '0:00')} →</span>`,
@@ -1387,7 +1389,7 @@
         '<button type="button" class="hsave" data-step="end">登録</button>'));
     }
     if (dn.fix) rows.push(item('<span class="tg n">修正画面</span>', '<span class="tg g">登録済</span>', '<button type="button" class="hedit">修正</button>'));
-    r.otherIssues.forEach((i) => rows.push(item(`<span class="tg w">${esc(i)}</span>`, '<button type="button" class="hedit">修正画面</button>')));
+    r.otherIssues.forEach((i) => rows.push(item(`<span class="tg w">${esc(i)}</span>`)));
     if (rows.length) {
       const act = `${isSelectable(r) ? ckBox(r) : ''}${pending ? '<button type="button" class="p hsa">承認</button>' : ''}`;
       return `<span class="hba-grid">${err}${rows.join('')}</span>${act ? `<span class="hba-act">${act}</span>` : ''}`;
@@ -1472,6 +1474,8 @@
       if (q('.hsc')) q('.hsc').onchange = (ev) => { ev.target.checked ? chkStart.add(id) : chkStart.delete(id); renderBar(); };
       if (q('.hbk')) q('.hbk').onchange = (ev) => { ed().brk = ev.target.value; checked.add(id); refresh(); };
       box.querySelectorAll('.hedit').forEach((b) => (b.onclick = () => openEdit(r)));
+      // 左の項目名（① 休み〜⑤ など）を押すと修正画面を開く
+      if (r.editUrl) box.querySelectorAll('.hc-l .tg').forEach((t) => { t.classList.add('hopen'); if (!t.title) t.title = '押すと修正画面を開きます'; t.onclick = () => openEdit(r); });
       // ［修正］：登録済の項目をもう一度入力できるようにする（今の値を入れておく）
       box.querySelectorAll('.hfix').forEach((b) => (b.onclick = () => {
         const st = b.dataset.step, dn = itemDone[id] || {};
