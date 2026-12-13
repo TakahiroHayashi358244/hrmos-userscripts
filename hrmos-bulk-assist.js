@@ -1,10 +1,10 @@
-// HRMOS勤怠 一括アシスト 本体 v5.24.1（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.24.2（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.24.1'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.24.2'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -556,9 +556,11 @@
   #hba-foot{padding:8px 14px;border-top:1px solid #e5e7eb;display:flex;gap:8px;align-items:center}
   #hba-log{height:90px;overflow:auto;background:#f8fafc;border-top:1px solid #e5e7eb;margin:0;padding:6px 10px;font-size:11px;white-space:pre-wrap}
   #hba-set{display:none;padding:8px 14px;border-bottom:1px solid #e5e7eb;background:#fafafa}
-  #hba-set.open{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 12px}
-  #hba-set label{display:flex;flex-direction:column;gap:2px;font-size:12px}
-  #hba-set label.cb{flex-direction:row;align-items:center;gap:6px}
+  #hba-set.open{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 12px;align-items:end}
+  #hba-set label{display:flex;flex-direction:column;gap:2px;font-size:12px;min-width:0}
+  #hba-set label input:not([type=checkbox]){width:100% !important;max-width:100% !important;min-width:0 !important;box-sizing:border-box !important;height:28px !important;padding:0 6px !important;font-size:13px !important;margin:0 !important}
+  #hba-set label.cb{flex-direction:row;align-items:center;gap:6px;grid-column:1/-1}
+  #hba-set label.cb input{width:auto !important;margin:0 !important}
   tr.hba-hl td{background:#fff3c4 !important}
   `;
   document.head.appendChild(style);
