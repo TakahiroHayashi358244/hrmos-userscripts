@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.33.2（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.33.3（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.33.2'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.33.3'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -531,8 +531,9 @@
     e && e.brk === 'none' && '休憩なし',
     e && e.end && `退勤 ${e.end}`,
   ].filter(Boolean).join(' ');
-  // 出勤時刻の変更が残っている行は、登録だけにする（承認しない）
-  const startOnlyReg = (r) => !!pendingEdit(r).start;
+  // 出勤時刻の変更が残っている行：まだ退勤していなければ登録だけ（事前の変更）、退勤済みなら登録して承認
+  const finished = (r) => !!(r.endReg || r.endPunch) && !r.working;
+  const startOnlyReg = (r) => !!pendingEdit(r).start && !finished(r);
   function stepJob(r, step, approve) {
     const e = pendingEdit(r, step);
     if (!hasPending(e) && !approve) return null;
@@ -1642,8 +1643,8 @@
       const why = blockReason(r);
       if (why) { log(`保留：${r.empNo} ${r.name}（${why}）`); return; }
       const pe = pendingEdit(r);
-      // 出勤時刻を変える行は登録だけ（承認しない）
-      if (hasPending(pe)) { const ap = !pe.start; if (r.editUrl) jobs.push({ r, edit: true, approve: ap, e: pe, run: () => submitEdit(r, pe, ap) }); }
+      // 出勤時刻を変える行は、まだ退勤していなければ登録だけ（承認しない）
+      if (hasPending(pe)) { const ap = !startOnlyReg(r); if (r.editUrl) jobs.push({ r, edit: true, approve: ap, e: pe, run: () => submitEdit(r, pe, ap) }); }
       else if (r.ready) jobs.push({ r, approve: true, run: () => putApprove(r) });
       else if (isWaitApprovable(r)) jobs.push({ r, edit: true, approve: true, e: {}, run: () => submitEdit(r, {}, true) });
     });
