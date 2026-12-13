@@ -1,10 +1,10 @@
-// HRMOS勤怠 一括アシスト 本体 v5.22.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.22.1（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.22.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.22.1'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -314,16 +314,21 @@
   const countRows = (rows, live = false) => {
     const nd = (r) => !live || rowState[r.workId] !== 'done';
     const ap = (r) => r.approved || (live && approvedNow.has(r.workId));
-    return {
-      off: rows.filter((r) => r.noShow && nd(r)).length,
-      start: rows.filter((r) => r.needStart && nd(r)).length,
-      brk: rows.filter((r) => r.brk && nd(r)).length,
-      end: rows.filter((r) => r.endFix && nd(r)).length,
-      ok: rows.filter((r) => r.ready && nd(r)).length,
-      done: rows.filter(ap).length,
-      n: rows.filter((r) => !ap(r)).length,
-      wait: rows.filter((r) => !ap(r) && !r.canApprove).length,
+    // 人数と一緒に、対象者の名前も残す（サマリで数字にカーソルを合わせると出す）
+    const F = {
+      off: (r) => r.noShow && nd(r),
+      start: (r) => r.needStart && nd(r),
+      brk: (r) => r.brk && nd(r),
+      end: (r) => r.endFix && nd(r),
+      ok: (r) => r.ready && nd(r),
+      done: ap,
+      n: (r) => !ap(r),
     };
+    const c = {}, nm = {};
+    Object.entries(F).forEach(([k, f]) => { const g = rows.filter(f); c[k] = g.length; nm[k] = g.map((r) => r.name).filter(Boolean); });
+    c.wait = rows.filter((r) => !ap(r) && !r.canApprove).length;
+    c.nm = nm;
+    return c;
   };
   // ほかの日の表を読むときは、その日が当日かどうかで判定を切り替える
   const readDay = (doc, ds) => {
@@ -727,7 +732,7 @@
           const cell = (k) => {
             const v = c[k];
             if (v === undefined) return '<td>-</td>';
-            return `<td>${v && k !== 'done' ? `<b class="hot">${v}</b>` : `<span class="${v ? '' : 'z'}">${v}</span>`}</td>`;
+            return `<td${v && c.nm && c.nm[k] && c.nm[k].length ? ` title="${esc(c.nm[k].join('\n'))}"` : ''}>${v && k !== 'done' ? `<b class="hot">${v}</b>` : `<span class="${v ? '' : 'z'}">${v}</span>`}</td>`;
           };
           return `<tr class="${cls}" data-href="${esc(dayUrl(ds))}"><td>${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）${ds === today ? '<span class="sm-tag">当日</span>' : ''}</td>
             ${SM_COLS.map(([k]) => cell(k)).join('')}</tr>`;
