@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.34.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.34.1（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.34.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.34.1'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -98,8 +98,8 @@
       const en = tr.querySelector('td.cellTime02');
       const btnTd = tr.querySelector('td.cellBtn');
       const no = (nameTd.childNodes[0]?.textContent || '').trim();
-      if (isMgr(no)) { if (live) mgrTrs.push(tr); return; }
       rows.push({
+        mgr: isMgr(no),   // 管理監督者：直す・承認するのはほかの人と同じ。サマリの数には入れない
         tr: live ? tr : null, workId,
         empNo: (nameTd.childNodes[0]?.textContent || '').trim(),
         name: txt(nameTd.querySelector('a')),
@@ -371,7 +371,8 @@
     return false;
   }
   // 日ごとの数：帯と同じ①〜⑤・承認済と、未承認（承認していない人）
-  const countRows = (rows, live = false) => {
+  const countRows = (rows0, live = false) => {
+    const rows = rows0.filter((r) => !r.mgr);
     const nd = (r) => !live || rowState[r.workId] !== 'done';
     const ap = (r) => r.approved || (live && approvedNow.has(r.workId));
     // 人数と一緒に、対象者の名前も残す（サマリで数字にカーソルを合わせると出す）
