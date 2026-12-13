@@ -1,10 +1,10 @@
-// HRMOS勤怠 一括アシスト 本体 v5.23.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.24.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.23.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.24.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1038,6 +1038,25 @@
   // 送信中に押された行の［承認］［登録］は予約し、前の送信が終わったら順に送る
   const jobQueue = [];
   const queuedIds = new Map(); // workId -> true（承認）｜false（登録）
+  const busyIds = new Map(); // workId -> true（承認）｜false（登録）：送信中・送信待ちの行
+  // 右の申請承認欄を、HRMOSの今の状態（承認取消）に置き換える
+  async function showApprovedCell(r, res) {
+    const sp = document.getElementById(`work_${r.workId}`);
+    if (res === 'dry') { if (sp) sp.innerHTML = '<a class="btn typeCancel" href="#" onclick="return false">承認取消</a>'; return; }
+    const pages = [r.page || 1];
+    for (let p = 1; p <= (pagesInfo.total || 1); p++) if (!pages.includes(p)) pages.push(p);
+    for (const p of pages) {
+      const u = new URL(location.href);
+      if (p > 1) u.searchParams.set('page', String(p)); else u.searchParams.delete('page');
+      const doc = new DOMParser().parseFromString(await (await fetch(u.toString(), { credentials: 'include' })).text(), 'text/html');
+      const fresh = doc.getElementById(`work_${r.workId}`);
+      if (!fresh) continue;
+      if (!fresh.querySelector('a.typeCancel')) break;
+      if (sp) sp.innerHTML = fresh.innerHTML;
+      return;
+    }
+    throw new Error('承認取消に変わったことを確認できませんでした');
+  }
   const runNextQueued = () => {
     const n = jobQueue.shift();
     if (!n) return;
@@ -1063,12 +1082,14 @@
       jobs.slice(0, 8).map((j) => `・${j.r.empNo} ${j.r.name}`).join('\n') + (jobs.length > 8 ? `\n…ほか${jobs.length - 8}件` : '') +
       (S.dryRun ? '\n\n試行モードなので、HRMOSには送りません（下のログで内容を確認）' : '\n\n本番モード：HRMOSに保存されます');
     if (!opts.quick && !confirm(msg)) return;
-    running = true; stopFlag = false; render();
+    running = true; stopFlag = false; jobs.forEach((j) => busyIds.set(j.r.workId, !!j.approve)); render();
     let ok = 0, ng = 0, sent = 0;
     for (let i = 0; i < jobs.length && !stopFlag; i++) {
       const j = jobs[i];
       try {
         const res = await j.run();
+        // 承認したときは、右の本物のボタンが「承認取消」に変わったのを確かめてから完了にする
+        if (j.approve && (res === 'ok' || res === 'dry')) await showApprovedCell(j.r, res);
         ok++;
         // 試行モードでも、画面の見た目は本番と同じにする（HRMOSには送らない）
         if ((res === 'ok' || res === 'dry') && !j.approve && j.e && hasPending(j.e)) {
@@ -1080,16 +1101,18 @@
           rowState[j.r.workId] = 'done';
           doneNote[j.r.workId] = [summarize(j.e), j.approve ? '承認済' : '登録済'].filter(Boolean).join(' ');
           checked.delete(j.r.workId); delete edits[j.r.workId];
-          if (j.approve) { approvedNow.add(j.r.workId); const sp = document.getElementById(`work_${j.r.workId}`); if (sp) sp.innerHTML = '<span style="color:#067647">承認済</span>'; }
+          if (j.approve) approvedNow.add(j.r.workId);
         }
       } catch (e) {
         ng++; rowState[j.r.workId] = 'err';
         log(`失敗：${j.r.empNo} ${j.r.name}　${e.message}`);
       }
+      busyIds.delete(j.r.workId); renderOne(j.r);
       const c = $('#hba-foot .sub'); if (c) c.textContent = `処理中 ${i + 1}/${jobs.length}`;
       const bs = document.getElementById('hba-barstat'); if (bs) bs.textContent = `処理中 ${i + 1}/${jobs.length}`;
       if (i < jobs.length - 1 && !stopFlag) await sleep(S.waitAfterAction);
     }
+    jobs.forEach((j) => busyIds.delete(j.r.workId));
     log(`${label}：成功 ${ok} 件、失敗 ${ng} 件${stopFlag ? '（途中で停止）' : ''}`);
     running = false;
     // 修正画面から保存した場合は一覧の表示が古いままなので、失敗がなければ再読み込み
@@ -1347,6 +1370,7 @@
   .hba-in .hc-l,.hba-in .hc-c,.hba-in .hc-b{display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
   .hba-in .hba-act{margin-left:auto;display:inline-flex;gap:6px;align-items:center;flex:0 0 auto;align-self:center}
   .hba-in input.hba-bad{border-color:#e5484d !important;background:#fff1f1 !important}
+  .hba-in button.hq,.hba-in button.hq:disabled{background:#e5e7eb !important;color:#6b7280 !important;border-color:#d1d5db !important;cursor:default !important;opacity:1}
   .hba-in .tg.hopen{cursor:pointer;user-select:none}
   .hba-in .tg.hopen:hover{box-shadow:inset 0 0 0 1px currentColor;filter:brightness(.97)}
   `;
@@ -1370,7 +1394,6 @@
     if (rowState[r.workId] === 'done') {
       return `<span class="tg g">${esc(doneNote[r.workId] || '処理済')}</span>`;
     }
-    if (queuedIds.has(r.workId)) return `<span class="tg n">${queuedIds.get(r.workId) ? '承認' : '登録'}予約中</span>`;
     if (r.approved) return '';
     const err = rowState[r.workId] === 'err' ? item('<span class="tg w">失敗（ログ参照）</span>') : '';
     const rows = [];
@@ -1427,7 +1450,7 @@
       const act = `${isSelectable(r) ? ckBox(r) : ''}${pending ? '<button type="button" class="p hsa">承認</button>' : ''}`;
       return `<span class="hba-grid">${err}${rows.join('')}</span>${act ? `<span class="hba-act">${act}</span>` : ''}`;
     }
-    if (r.ready) return `<span class="hba-grid">${err}${item('<span class="tg s-ok">⑤ 承認できます</span>')}</span><span class="hba-act">${ckBox(r)}</span>`;
+    if (r.ready) return `<span class="hba-grid">${err}${item('<span class="tg s-ok">⑤ 承認できます</span>')}</span><span class="hba-act">${ckBox(r)}<button type="button" class="p hsa">承認</button></span>`;
     if (r.working) return `<span class="tg n">勤務中</span>`;
     if (!r.canApprove) return `<span class="tg n">申請待ち</span>`;
     return err;
@@ -1486,6 +1509,12 @@
       box.classList.add('wrap');
       box.innerHTML = `<div class="hba-l">${inlineHtml(r)}</div>${right}`;
       fixButtons(box);
+      // 予約中は、押したボタンをグレーにして残す（押せない）
+      // 送信中・送信待ちの間も、文字はそのままでグレーにして残す
+      const qa = queuedIds.has(r.workId) ? queuedIds.get(r.workId) : busyIds.has(r.workId) ? busyIds.get(r.workId) : null;
+      if (qa !== null) {
+        box.querySelectorAll(qa ? '.hsa' : '.hsave, .hstsave').forEach((b) => { b.classList.add('hq'); b.disabled = true; });
+      }
       // 説明文は画面に出さず、直前の項目にマウスを乗せたときの表示に回す
       box.querySelectorAll('.why').forEach((w) => {
         const t = w.textContent.trim();
@@ -1527,7 +1556,7 @@
       const one = (job, label, badSel) => { if (!job) { if (badSel) bad(badSel); return; } runJobs([job], label, { quick: true }); };
       box.querySelectorAll('.hsave').forEach((b) => { const st = b.dataset.step; b.onclick = () => one(stepJob(r, st, false), { off: '休みの区分変更', brk: '休憩の保存', end: '退勤の保存' }[st] || '保存', st === 'end' ? '.hpe' : st === 'brk' ? '.hbk' : null); });
       box.querySelectorAll('.hstsave').forEach((b) => (b.onclick = () => one(stepJob(r, 'start', false), '出勤時刻の保存', '.hps')));
-      if (q('.hsa')) q('.hsa').onclick = () => one(stepJob(r, null, true), '保存・承認');
+      if (q('.hsa')) q('.hsa').onclick = () => one(r.ready && !hasPending(pendingEdit(r)) ? { r, approve: true, run: () => putApprove(r) } : stepJob(r, null, true), r.ready && !hasPending(pendingEdit(r)) ? '承認' : '保存・承認');
       if (q('.happ')) q('.happ').onclick = () => one({ r, approve: true, run: () => clickApprove(r) }, '承認');
     });
   }
