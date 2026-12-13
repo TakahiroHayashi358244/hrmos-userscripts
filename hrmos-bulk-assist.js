@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.31.2（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.31.3（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.31.2'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.31.3'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -17,7 +17,7 @@
     roundEndMin: 15,        // 退勤打刻の切り捨て単位(分)
     baseUnitMin: 30,        // 基準のない人：打刻をこの単位で切り上げて出勤時刻にする
     lateUnitMin: 15,        // 遅刻した人：打刻をこの単位で切り上げて出勤時刻にする
-    learnDays: 31,          // 「過去から学習」でさかのぼる日数
+    learnDays: 14,          // 「過去から学習」でさかのぼる日数
     pendDays: 14,           // 「未承認の日」でさかのぼる日数
     showAll: true,
     fullSpanMin: 480,       // 出勤〜退勤がこの分数以上ならフルタイム（休憩1時間）
@@ -28,7 +28,7 @@
   };
   let S = (() => { try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}')); } catch (e) { return Object.assign({}, DEFAULTS); } })();
   const saveSettings = () => localStorage.setItem(LS_SETTINGS, JSON.stringify(S));
-  if (S.learnDays === 14) S.learnDays = 31; // 前の初期値（14日）のままなら31日にする
+  if (S.learnDays === 31 && !S.learn14) { S.learnDays = 14; S.learn14 = true; saveSettings(); } // 初期値を14日に戻した（31日のままの人は1回だけ14日に）
   if (S.pendDays === 31 && !S.pend14) { S.pendDays = 14; S.pend14 = true; saveSettings(); } // 初期値を14日に戻した（31日のままの人は1回だけ14日に）
 
   /* ================= ユーティリティ ================= */
