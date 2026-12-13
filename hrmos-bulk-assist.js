@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.20.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.21.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -527,7 +527,7 @@
   #hba-body .sm-tbl tbody tr:hover td{background:#f3f6fb}
   #hba-body .sm-tbl th:not(:first-child),#hba-body .sm-tbl td:not(:first-child){width:84px}
   #hba-body .sm-tbl th.s-off{color:#5b3fa6}#hba-body .sm-tbl th.s-start{color:#1d4ed8}#hba-body .sm-tbl th.s-brk{color:#0f766e}
-  #hba-body .sm-tbl th.s-end{color:#b45309}#hba-body .sm-tbl th.s-ok{color:#067647}#hba-body .sm-tbl th.s-done{color:#3f5f56}#hba-body .sm-tbl th.s-n{color:#222;font-weight:bold}
+  #hba-body .sm-tbl th.s-end{color:#b45309}#hba-body .sm-tbl th.s-ok{color:#067647}#hba-body .sm-tbl th.s-done{color:#3f5f56}
   #hba-body .sm-tbl b.hot{display:inline-block;min-width:24px;padding:0 7px;border-radius:11px;background:#dc2626;color:#fff;font-weight:bold}
   #hba-body .sm-tbl .z{color:#bbb}
   #hba-body .sm-tbl tr.zero td:first-child{color:#aaa}
@@ -698,7 +698,7 @@
     return '';
   };
   // サマリ：過去の処理漏れ（承認していない人）を日ごとに数える。日付を押すとその日に移る。当日以外が0件になれば完了
-  const SM_COLS = [['off', '① 休み', 's-off'], ['start', '② 出勤', 's-start'], ['brk', '③ 休憩', 's-brk'], ['end', '④ 退勤', 's-end'], ['ok', '⑤ 承認', 's-ok'], ['done', '承認済', 's-done'], ['n', '未承認', 's-n']];
+  const SM_COLS = [['off', '① 休み', 's-off'], ['start', '② 出勤', 's-start'], ['brk', '③ 休憩', 's-brk'], ['end', '④ 退勤', 's-end'], ['n', '⑤ 未承認', 's-ok'], ['done', '承認済', 's-done']];
   function renderPanel() {
     syncPendToday();
     const today = ymd(new Date());
@@ -1677,7 +1677,7 @@
     'hb-start': (r) => r.needStart,
     'hb-brk': (r) => !!r.brk,
     'hb-end': (r) => !!r.endFix,
-    'hb-ok': (r) => r.ready,
+    'hb-ok': (r) => !r.approved, // ⑤ 未承認：まだ承認していない人すべて（①〜④が残る人・申請待ちも含む）
     'hb-done': (r) => isDoneApproved(r),
   };
   function applyFilter() {
@@ -1724,7 +1724,7 @@
       start: ROWS.filter((r) => r.needStart && live(r)),
       brk: ROWS.filter((r) => r.brk && live(r)),
       end: ROWS.filter((r) => r.endFix && live(r)),
-      ok: ROWS.filter((r) => r.ready && live(r)),
+      ok: ROWS.filter((r) => !r.approved && !approvedNow.has(r.workId) && inShift(r)),
     };
     const brkCheck = G.brk.filter((r) => r.brk.check && !brkVal(r)).length;
     const endWait = G.end.filter((r) => !isTime(endVal(r))).length;
@@ -1740,7 +1740,7 @@
       ${grp('hb-start', '② 出勤', G.start, 's-start')}
       ${grp('hb-brk', '③ 休憩', G.brk, 's-brk')}
       ${grp('hb-end', '④ 退勤', G.end, 's-end')}
-      ${grp('hb-ok', '⑤ 承認', G.ok, 's-ok')}
+      ${grp('hb-ok', '⑤ 未承認', G.ok, 's-ok')}
       ${grp('hb-done', '承認済', ROWS.filter((r) => (r.approved || approvedNow.has(r.workId)) && inShift(r)), 's-done')}
       <span class="sep"></span>
       <button id="hb-stop" ${running || approving ? '' : 'disabled'}>停止</button>
