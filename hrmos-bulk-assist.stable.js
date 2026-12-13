@@ -1,10 +1,10 @@
-// HRMOS勤怠 一括アシスト 本体 v5.24.3（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.25.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.24.3'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.25.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -21,7 +21,7 @@
     fullSpanMin: 480,       // 出勤〜退勤がこの分数以上ならフルタイム（休憩1時間）
     shortSpanMax: 360,      // 出勤〜退勤がこの分数以下ならショートタイム（休憩なし）
     breakStart: '12:00',    // フルタイムの休憩開始（勤務時間に収まらないときは勤務の真ん中）          // 2ページ目以降の行も今の表に付け足して全件を1画面に表示
-    dryRun: true,           // 試行モード：送信内容をログに出すだけ
+    dryRun: !window.__HBA_DIST, // 試行モード：送信内容をログに出すだけ（配布版は最初から本番）
   };
   let S = (() => { try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}')); } catch (e) { return Object.assign({}, DEFAULTS); } })();
   const saveSettings = () => localStorage.setItem(LS_SETTINGS, JSON.stringify(S));
@@ -1860,7 +1860,15 @@
   /* 起動 */
   $('#hba-log').textContent = JSON.parse(localStorage.getItem(LS_LOG) || '[]').join('\n');
   updateMode();
-  setTimeout(async () => { render(); await loadOtherPages(); render(); }, 800);
+  setTimeout(async () => {
+    render(); await loadOtherPages(); render();
+    // 配布版：その事業所で初めて開いたときは、学習を自動で行う
+    const AUTO_KEY = 'hba_autolearn_' + (new URL(location.href).searchParams.get('lodgment') || 'all');
+    if (window.__HBA_DIST && pageDate && !localStorage.getItem(AUTO_KEY)) {
+      localStorage.setItem(AUTO_KEY, String(Date.now()));
+      runLearn();
+    }
+  }, 800);
 
   // 「次へ」などで表だけが入れ替わったときも備考欄を書き直す
   const isMine = (n) => n && n.nodeType === 1 && (n.closest?.('.hba-in, #hba-bar, #hba-panel, .hba-pagesep, .hba-rsv, .hba-head, #hba-edit, .hba-tw') || n.matches?.('.hba-in, #hba-bar, #hba-panel, .hba-pagesep, .hba-rsv, .hba-head, #hba-edit, .hba-tw'));

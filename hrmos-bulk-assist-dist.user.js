@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HRMOS勤怠 一括アシスト（配布版）
 // @namespace    https://gworker.jp/
-// @version      1.0.0
+// @version      1.0.1
 // @description  HRMOSの一括承認画面を開くたびに、GitHubから一括アシストの安定版を読み込んで動かす
 // @match        https://p.ieyasu.co/*bulk_approvals*
 // @grant        none
@@ -29,6 +29,7 @@
     console.warn('[一括アシスト] GitHubから読み込めないため、前回の本体で動かします', e);
   }
   if (!code) { console.error('[一括アシスト] 本体を読み込めませんでした'); return; }
+  window.__HBA_DIST = true; // 配布版の印（最初から本番モード・初回は自動で学習）
   try { new Function(code)(); }
   catch (e) { console.error('[一括アシスト] 本体の実行に失敗しました', e); }
 })();
