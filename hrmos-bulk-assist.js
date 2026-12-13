@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.36.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.36.1（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.36.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.36.1'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1443,6 +1443,8 @@
   th .hba-head .hg{display:inline-flex;gap:6px}
   th .hba-head .hg-reg{margin-right:auto}
   th .hba-head button:disabled{opacity:.45;cursor:default}
+  th .hba-head button.hsreg,.hba-in button.hstsave,.hba-in button.hsave{background:#fde8d2 !important;border-color:#f3b77d !important;color:#8a4508 !important}
+  th .hba-head button.hsreg:hover:not(:disabled),.hba-in button.hstsave:hover:not(:disabled),.hba-in button.hsave:hover:not(:disabled){background:#fbd9b6 !important}
   th .hba-head button{font-size:12px;height:24px;padding:0 10px;border:1px solid #cbd5e1;border-radius:4px;background:#fff;cursor:pointer;font-weight:normal;white-space:nowrap}
   th .hba-head button.p{background:#2f6fde;border-color:#2f6fde;color:#fff}
   .hba-in input[type=checkbox]:not(.hrsv){width:12px;height:12px;margin:0}
@@ -1659,9 +1661,9 @@
     const allA = visA.length && visA.every((r) => checked.has(r.workId));
     const allR = visR.length && visR.every((r) => checkedReg.has(r.workId));
     const sa = box.querySelector('.hsall'), sr = box.querySelector('.hsall-r');
-    sa.textContent = allA ? '選択を外す' : '全て選択'; sa.disabled = !visA.length;
+    sa.textContent = allA ? '選択解除' : '全て選択'; sa.disabled = !visA.length;
     sa.onclick = () => { visA.forEach((r) => (allA ? checked.delete(r.workId) : checked.add(r.workId))); render(); };
-    sr.textContent = allR ? '選択を外す' : '全て選択'; sr.disabled = !visR.length;
+    sr.textContent = allR ? '選択解除' : '全て選択'; sr.disabled = !visR.length;
     sr.onclick = () => { visR.forEach((r) => (allR ? checkedReg.delete(r.workId) : checkedReg.add(r.workId))); render(); };
     const ap = box.querySelector('.hsapp'), rg = box.querySelector('.hsreg');
     // 右の組は行の右側の［承認］の右端に、左の組は行の左の［登録］の右端にそろえる
@@ -1684,10 +1686,10 @@
     });
     const nr = visR.filter((r) => checkedReg.has(r.workId)).length;
     const na = visA.filter((r) => checked.has(r.workId)).length;
-    rg.textContent = nr ? `選択を登録（${nr}）` : '選択を登録';
+    rg.textContent = '選択を登録';
     rg.disabled = !nr || running;
     rg.onclick = () => registerSelected();
-    ap.textContent = na ? `選択を承認（${na}）` : '選択を承認';
+    ap.textContent = '選択を承認';
     ap.disabled = !na || running;
     ap.onclick = () => approveSelected();
   }
