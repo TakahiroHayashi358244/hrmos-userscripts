@@ -1,10 +1,10 @@
-// HRMOS勤怠 一括アシスト 本体 v5.24.2（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.24.3（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.24.2'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.24.3'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1250,6 +1250,7 @@
   .hba-rsv.warn{border-color:#d0a2a2;color:#a15c5c}
   .hba-in .tg.need{box-shadow:inset 0 0 0 1px #f0a8a8}
   #hba-bar.inline{margin:0 0 0 auto !important;flex:0 0 auto}
+  #hba-bar:not(.inline):not(.float){margin-top:0 !important}
   #hba-bar.float{position:fixed;left:auto;right:12px;bottom:12px;margin:0;z-index:99999;box-shadow:0 2px 10px rgba(0,0,0,.15)}
   #hba-bar .mode{padding:2px 8px;border-radius:4px;background:#fef3c7;color:#92400e;cursor:pointer;white-space:nowrap}
   #hba-bar .mode.live{background:#fee2e2;color:#991b1b}
@@ -1707,6 +1708,9 @@
         msg.style.alignItems = 'center';
         msg.style.gap = '6px 12px';
         msg.style.flexWrap = 'wrap'; // 幅が足りないときは注意書きを1行のまま、帯を次の行の右端へ
+        // 帯の上に空きが出ないよう、注意書きの行の上の余白を詰める
+        msg.style.marginTop = '4px';
+        msg.style.paddingTop = '0';
         msg.appendChild(bar);
       }
       bar.classList.add('inline');
