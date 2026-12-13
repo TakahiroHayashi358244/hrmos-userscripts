@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.33.6（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.34.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,10 +6,11 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.33.6'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.34.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
+    penPopup: false,        // 鉛筆を押したら修正画面を小窓で開く
     waitAfterAction: 1500,  // 1件ごとの待ち時間(ms)
     timeoutMs: 30000,       // 1件の最大待ち(ms)
     lateToleranceMin: 5,    // 予定より何分遅い打刻を「遅れ」とするか
@@ -1513,6 +1514,8 @@
   .hba-in input.hba-bad{border-color:#e5484d !important;background:#fff1f1 !important}
   .hba-in button.hq,.hba-in button.hq:disabled{background:#e5e7eb !important;color:#6b7280 !important;border-color:#d1d5db !important;cursor:default !important;opacity:1}
   .hba-in .tg.hopen{cursor:pointer;user-select:none}
+  .hba-pen{display:flex;align-items:center;justify-content:center;gap:3px;margin-top:4px;font-size:11px;font-weight:normal;color:#475569;white-space:nowrap;cursor:pointer}
+  .hba-pen input{margin:0}
   .hba-in .tg.hopen:hover{box-shadow:inset 0 0 0 1px currentColor;filter:brightness(.97)}
   `;
   document.head.appendChild(inStyle);
@@ -1616,6 +1619,17 @@
   function renderHead() {
     const table = document.getElementById('editGraphTable');
     if (!table) return;
+    // 日付の見出しに「鉛筆ポップアップ」のチェックを置く
+    const dth = [...table.querySelectorAll('th')].find((h) => norm(h.textContent).startsWith('日付'));
+    if (dth && !dth.querySelector('.hba-pen')) {
+      const lb = document.createElement('label');
+      lb.className = 'hba-pen';
+      lb.innerHTML = '<input type="checkbox">鉛筆ポップアップ';
+      dth.appendChild(lb);
+      const cb = lb.querySelector('input');
+      cb.checked = !!S.penPopup;
+      cb.onchange = () => { S.penPopup = cb.checked; saveSettings(); };
+    }
     const th = [...table.querySelectorAll('th')].find((h) => norm(h.textContent).startsWith('備考'));
     if (!th) return;
     let box = th.querySelector('.hba-head');
@@ -1730,6 +1744,17 @@
     ['休憩2', 'work[break_2_start_at_str]', 'next_day_break_2_start', 'work[break_2_end_at_str]', 'next_day_break_2_end'],
     ['休憩（追加）', 'breaks[0][start_at_str]', 'breaks[0][next_day_start]', 'breaks[0][end_at_str]', 'breaks[0][next_day_end]'],
   ];
+  // 鉛筆ポップアップ：チェックが入っているときは、鉛筆を押すと修正画面を小窓で開く
+  document.addEventListener('click', (ev) => {
+    if (!S.penPopup || ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    const a = ev.target.closest && ev.target.closest('#editGraphTable td.cellDate a[href*="/edit/"]');
+    if (!a) return;
+    const tr = a.closest('tr');
+    const r = ROWS.find((x) => x.tr === tr && x.editUrl);
+    if (!r) return;
+    ev.preventDefault(); ev.stopPropagation();
+    openEdit(r);
+  }, true);
   async function openEdit(r) {
     if (!r.editUrl) { log(`対象外：${r.empNo} ${r.name}（修正リンクなし）`); return; }
     document.getElementById('hba-edit')?.remove();
@@ -2067,7 +2092,7 @@
   }, 800);
 
   // 「次へ」などで表だけが入れ替わったときも備考欄を書き直す
-  const isMine = (n) => n && n.nodeType === 1 && (n.closest?.('.hba-in, #hba-bar, #hba-panel, .hba-pagesep, .hba-rsv, .hba-head, #hba-edit, .hba-tw') || n.matches?.('.hba-in, #hba-bar, #hba-panel, .hba-pagesep, .hba-rsv, .hba-head, #hba-edit, .hba-tw'));
+  const isMine = (n) => n && n.nodeType === 1 && (n.closest?.('.hba-in, #hba-bar, #hba-panel, .hba-pagesep, .hba-rsv, .hba-head, #hba-edit, .hba-tw, .hba-pen') || n.matches?.('.hba-in, #hba-bar, #hba-panel, .hba-pagesep, .hba-rsv, .hba-head, #hba-edit, .hba-tw, .hba-pen'));
   let reTimer = null, lastHref = location.href;
   new MutationObserver((muts) => {
     if (running || merging) return;
