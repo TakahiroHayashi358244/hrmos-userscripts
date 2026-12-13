@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.34.6（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.34.7（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.34.6'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.34.7'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1550,7 +1550,8 @@
     const dn = itemDone[r.workId] || {};
     const ag = again[r.workId] || {};
     // 退勤済みの人・最初からチェックを付けた人は、項目ごとの［登録］を出さない（右側のボタンでまとめて行う）
-    const noReg = finished(r) || preSel.has(r.workId) || r.noShow;
+    // 直す所が1つだけなら右側のボタンと同じ動きになるので出さない
+    const noReg = finished(r) || preSel.has(r.workId) || r.noShow || fixCount(r) <= 1;
     const regBtn = (h) => (noReg ? '' : h);
     const doneLine = (cls, label, val, step) => item(`<span class="tg ${cls}">${label}</span>`, `<span class="tg g">${esc(val)} 登録済</span>`, `<button type="button" class="hfix" data-step="${step}">修正</button>`);
     if (dn.off && !ag.off) rows.push(doneLine('s-off', '① 休み', dn.off, 'off'));
@@ -1658,7 +1659,9 @@
     // ほかの手順と同じ：退勤済みの人は登録して承認、まだ退勤していない人は出勤時刻などを登録だけ
     const tg = ROWS.filter((r) => inView(r) && checked.has(r.workId) && isSelectable(r));
     const n = tg.length;
-    const lbl = n && tg.every((r) => startOnlyReg(r)) ? '選択を登録' : '選択を承認';
+    // 選んだ人（まだ選んでいなければ、選べる人）が全員「登録だけ」なら［選択を登録］
+    const pool = n ? tg : vis;
+    const lbl = pool.length && pool.every((r) => startOnlyReg(r)) ? '選択を登録' : '選択を承認';
     ap.textContent = n ? `${lbl}（${n}）` : lbl;
     ap.disabled = !n || running;
     ap.onclick = () => approveSelected();
