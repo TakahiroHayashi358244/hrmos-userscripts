@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.31.7（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.32.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.31.7'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.32.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -281,20 +281,10 @@
       const d = new Date(d0); d.setDate(d.getDate() - i);
       const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       if (learnedDays.has(ds)) { skipped++; continue; }
-      const u = new URL(location.href);
-      u.pathname = u.pathname.replace(/bulk_approvals\/\d{4}-\d{2}-\d{2}/, 'bulk_approvals/' + ds);
-      u.searchParams.delete('page');
       try {
         setStatus(`学習中 ${ds.slice(5).replace('-', '/')}（${i}/${S.learnDays}日）`);
-        const doc = new DOMParser().parseFromString(await (await fetch(u.toString(), { credentials: 'include' })).text(), 'text/html');
-        total += learnFrom(readRows(doc, false), ds);
-        const pc = pageCount(doc);
-        for (let p = 2; p <= pc; p++) {
-          u.searchParams.set('page', String(p));
-          await sleep(300);
-          const d2 = new DOMParser().parseFromString(await (await fetch(u.toString(), { credentials: 'include' })).text(), 'text/html');
-          total += learnFrom(readRows(d2, false), ds);
-        }
+        // 学習に使うのは承認済みの人だけなので、承認済みに絞って1ページ500人で読む
+        total += learnFrom(await fetchDayRows(ds, { works_status: '3' }), ds);
         read++;
         if (i > 2) { learnedDays.add(ds); saveLearned(); }
       } catch (e) { log(`${ds} の読み込みに失敗：${e.message}`); }
@@ -319,6 +309,36 @@
     if (page) u.searchParams.set('page', String(page));
     return u.toString();
   };
+  // 一覧を条件付きで読む。失敗したら少し待って2回までやり直す
+  async function fetchDoc(url) {
+    for (let k = 0; ; k++) {
+      try {
+        const res = await fetch(url, { credentials: 'include' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return new DOMParser().parseFromString(await res.text(), 'text/html');
+      } catch (e) { if (k >= 2) throw e; await sleep(1500 * (k + 1)); }
+    }
+  }
+  const dayQuery = (ds, params, page) => { const u = new URL(dayUrl(ds, page)); Object.entries(params).forEach(([k, v]) => u.searchParams.set(k, v)); return u.toString(); };
+  const maxPageOf = (doc) => {
+    let m = 1;
+    doc.querySelectorAll('a[href*="page="]').forEach((a) => { const n = parseInt(new URL(a.getAttribute('href'), location.origin).searchParams.get('page'), 10); if (n > m && n < 100000) m = n; });
+    return m;
+  };
+  // その日の一覧を、1ページ500人で、申請状況などの条件を付けて全部読む
+  async function fetchDayRows(ds, params) {
+    const q = Object.assign({ per: '500' }, params);
+    const doc = await fetchDoc(dayQuery(ds, q));
+    let rows = readDay(doc, ds);
+    const pc = maxPageOf(doc);
+    for (let p = 2; p <= pc; p++) { await sleep(300); rows = rows.concat(readDay(await fetchDoc(dayQuery(ds, q, p)), ds)); }
+    return rows;
+  }
+  // その日の全員の人数：1ページ1人で読み、ページ数を人数として使う（軽い）
+  async function countDayTotal(ds) {
+    const doc = await fetchDoc(dayQuery(ds, { per: '1', works_status: '' }));
+    return doc.querySelector('#editGraphTable td.cellName') ? maxPageOf(doc) : 0;
+  }
   // 日ごとの数：帯と同じ①〜⑤・承認済と、未承認（承認していない人）
   const countRows = (rows, live = false) => {
     const nd = (r) => !live || rowState[r.workId] !== 'done';
@@ -369,20 +389,17 @@
         if (!pendScanning) break;
         const ds = need[i];
         setStatus(`未承認を確認中 ${ds.slice(5).replace('-', '/')}（${i + 1}/${need.length}日）`);
-        let rows;
-        if (ds === pageDate) rows = null;
+        let c;
+        if (ds === pageDate) c = countRows(ROWS, true);
         else {
-          const doc = new DOMParser().parseFromString(await (await fetch(dayUrl(ds), { credentials: 'include' })).text(), 'text/html');
-          rows = readDay(doc, ds);
-          const pc = pageCount(doc);
-          for (let p = 2; p <= pc; p++) {
-            await sleep(300);
-            const d2 = new DOMParser().parseFromString(await (await fetch(dayUrl(ds, p), { credentials: 'include' })).text(), 'text/html');
-            rows = rows.concat(readDay(d2, ds));
-          }
-          await sleep(300);
+          // 承認されていない人（未申請・申請中）だけを読む。承認済は人数だけ数える
+          const r1 = await fetchDayRows(ds, { works_status: '1' }); await sleep(300);
+          const r2 = await fetchDayRows(ds, { works_status: '2' }); await sleep(300);
+          const total = await countDayTotal(ds); await sleep(300);
+          c = countRows(r1.concat(r2));
+          c.done = Math.max(0, total - c.n); c.nm.done = [];
         }
-        PEND = { at: Date.now(), days: Object.assign({}, PEND.days, { [ds]: rows ? countRows(rows) : countRows(ROWS, true) }) }; savePend(); drawDays();
+        PEND = { at: Date.now(), days: Object.assign({}, PEND.days, { [ds]: c }) }; savePend(); drawDays();
       }
       // 範囲外になった古い日は消す
       const keep = new Set(all);
