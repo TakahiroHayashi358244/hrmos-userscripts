@@ -1,10 +1,10 @@
-// HRMOS勤怠 一括アシスト 本体 v5.26.1（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.26.2（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.26.1'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.26.2'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -934,6 +934,30 @@
     return { r, edit: true, approve, e, run: () => submitEdit(r, e, approve) };
   }
 
+  /* ================= 保存できたかの確認 ================= */
+  // HRMOSは保存しても修正画面を返すことがあるので、送った値が修正画面に入っているかで判断する
+  const CHECK_FIELDS = ['work[segment_id]', 'work[start_at_str]', 'work[end_at_str]', 'work[break_1_start_at_str]', 'work[break_1_end_at_str]',
+    'work[break_2_start_at_str]', 'work[break_2_end_at_str]', 'breaks[0][start_at_str]', 'breaks[0][end_at_str]', 'work[comment]'];
+  const msgOf = (doc) => [...doc.querySelectorAll('#error_explanation, .errorExplanation, .alert-danger, .alert, .flash, #flash, .notice, .error, .errors, [class*="error"]')]
+    .map((e) => txt(e)).filter((t) => t && t.length < 300).filter((t, i, a) => a.indexOf(t) === i).join(' / ');
+  async function confirmSaved(r, fd, res2, approve) {
+    const doc2 = new DOMParser().parseFromString(await res2.text(), 'text/html');
+    const msg = msgOf(doc2);
+    if (!res2.ok) throw new Error((msg || `HTTP ${res2.status}`).slice(0, 150));
+    if (approve) return; // 承認は右端の欄が「承認取消」に変わったかで確かめる
+    const doc3 = new DOMParser().parseFromString(await (await fetch(r.editUrl, { credentials: 'include' })).text(), 'text/html');
+    const f3 = doc3.getElementById('work_form');
+    if (!f3) return; // 修正画面が開けない（締めた後など）ときは、送った結果を信じる
+    const same = (n) => {
+      const el = f3.querySelector(`[name="${CSS.escape(n)}"]`);
+      if (!el || !fd.has(n)) return true;
+      const a = String(fd.get(n) || '').trim(), b = String(el.value || '').trim();
+      return /_at_str/.test(n) ? fixTime(a) === fixTime(b) : a === b;
+    };
+    const diff = CHECK_FIELDS.filter((n) => !same(n));
+    if (diff.length) throw new Error(('保存されていません' + (msg ? '：' + msg : `（${diff.map((n) => n.replace(/^work\[|\]$|_at_str/g, '')).join('、')}）`)).slice(0, 150));
+  }
+
   /* ================= HRMOSへの反映 ================= */
   // 修正画面を裏で取得し、フォームの値を書き換えて送信する
   async function submitEdit(r, e, approve) {
@@ -985,12 +1009,7 @@
       const res2 = await fetch(new URL(form.getAttribute('action'), location.origin), {
         method: 'POST', body: fd, credentials: 'include', signal: ctl.signal,
       });
-      const doc2 = new DOMParser().parseFromString(await res2.text(), 'text/html');
-      const err = doc2.querySelector('#error_explanation, .errorExplanation, .field_with_errors, .alert-danger');
-      const stillEdit = /\/edit\//.test(res2.url) || !!doc2.getElementById('work_form');
-      if (!res2.ok || (err && txt(err)) || stillEdit) {
-        throw new Error('保存できませんでした：' + (txt(err) || `HTTP ${res2.status}`).slice(0, 150));
-      }
+      try { await confirmSaved(r, fd, res2, approve); } catch (e) { throw new Error('保存できませんでした：' + e.message); }
       log(`完了：${label}`);
       return 'ok';
     } finally { clearTimeout(timer); }
@@ -1667,11 +1686,7 @@
         if (S.dryRun) log(`試行（送っていません）：${label}`);
         else {
           const res2 = await fetch(new URL(form.getAttribute('action'), location.origin), { method: 'POST', body: fd, credentials: 'include' });
-          const doc2 = new DOMParser().parseFromString(await res2.text(), 'text/html');
-          const e2 = doc2.querySelector('#error_explanation, .errorExplanation, .field_with_errors, .alert-danger');
-          if (!res2.ok || (e2 && txt(e2)) || /\/edit\//.test(res2.url) || doc2.getElementById('work_form')) {
-            throw new Error((e2 && txt(e2)) || `HTTP ${res2.status}`);
-          }
+          await confirmSaved(r, fd, res2, approve);
           log(`完了：${label}`);
         }
       } catch (e) {
