@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.31.3（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.31.4（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.31.3'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.31.4'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -29,7 +29,8 @@
   let S = (() => { try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}')); } catch (e) { return Object.assign({}, DEFAULTS); } })();
   const saveSettings = () => localStorage.setItem(LS_SETTINGS, JSON.stringify(S));
   if (S.learnDays === 31 && !S.learn14) { S.learnDays = 14; S.learn14 = true; saveSettings(); } // 初期値を14日に戻した（31日のままの人は1回だけ14日に）
-  if (S.pendDays === 31 && !S.pend14) { S.pendDays = 14; S.pend14 = true; saveSettings(); } // 初期値を14日に戻した（31日のままの人は1回だけ14日に）
+  // 学習とサマリの未承認は、同じ日数（さかのぼる日数）を使う
+  S.pendDays = S.learnDays;
 
   /* ================= ユーティリティ ================= */
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -657,8 +658,7 @@
     ['roundEndMin', '退勤打刻の切り捨て単位(分)'],
     ['baseUnitMin', '基準のない人の切り上げ単位(分)'],
     ['lateUnitMin', '遅刻時の切り上げ単位(分)'],
-    ['learnDays', '過去から学習する日数'],
-    ['pendDays', '未承認の日を探す日数'],
+    ['learnDays', 'さかのぼる日数（学習・サマリ）'],
     ['fullSpanMin', 'フルタイムとみなす勤務の長さ(分・以上)'],
     ['shortSpanMax', 'ショートタイムとみなす勤務の長さ(分・以下)'],
     ['breakStart', 'フルタイムの休憩開始時刻'],
@@ -679,6 +679,7 @@
         if (live && !confirm('本番モードに切り替えます。以降の操作はHRMOSに保存されます。よろしいですか？')) setBox.querySelector('#hba-live').checked = false;
         else { S.dryRun = !live; updateMode(); }
       }
+      S.pendDays = S.learnDays;
       saveSettings(); setBox.classList.remove('open'); log('設定を保存しました'); render();
     };
   };
