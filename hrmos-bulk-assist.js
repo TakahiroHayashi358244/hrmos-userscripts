@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.34.1（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.34.2（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.34.1'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.34.2'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1515,7 +1515,7 @@
   .hba-in input.hba-bad{border-color:#e5484d !important;background:#fff1f1 !important}
   .hba-in button.hq,.hba-in button.hq:disabled{background:#e5e7eb !important;color:#6b7280 !important;border-color:#d1d5db !important;cursor:default !important;opacity:1}
   .hba-in .tg.hopen{cursor:pointer;user-select:none}
-  .hba-pen{display:flex;align-items:center;justify-content:center;gap:3px;margin-top:4px;font-size:11px;font-weight:normal;color:#475569;white-space:nowrap;cursor:pointer}
+  .hba-pen{position:absolute;left:0;bottom:calc(100% + 6px);display:flex;align-items:center;gap:4px;font-size:12px;font-weight:normal;color:#475569;white-space:nowrap;cursor:pointer;z-index:1}
   .hba-pen input{margin:0}
   .hba-in .tg.hopen:hover{box-shadow:inset 0 0 0 1px currentColor;filter:brightness(.97)}
   `;
@@ -1626,6 +1626,8 @@
       const lb = document.createElement('label');
       lb.className = 'hba-pen';
       lb.innerHTML = '<input type="checkbox">鉛筆ポップアップ';
+      // 見出しの中だと切れるので、日付の枠のすぐ上に浮かせる
+      if (getComputedStyle(dth).position === 'static') dth.style.position = 'relative';
       dth.appendChild(lb);
       const cb = lb.querySelector('input');
       cb.checked = !!S.penPopup;
