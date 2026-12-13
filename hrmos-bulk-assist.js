@@ -1,10 +1,10 @@
-// HRMOS勤怠 一括アシスト 本体 v5.26.3（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.27.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.26.3'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.27.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1892,6 +1892,18 @@
     fixButtons(bar);
   }
 
+
+  // 表の鉛筆アイコン：HRMOSの修正画面に切り替えず、この画面の上の小窓で開く
+  // （Ctrl・⌘・Shiftを押しながらだと、これまで通りHRMOSの修正画面を開く）
+  document.addEventListener('click', (ev) => {
+    const a = ev.target.closest && ev.target.closest('#editGraphTable td.cellDate a[href*="/edit/"]');
+    if (!a || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button !== 0) return;
+    const id = (a.getAttribute('href').match(/\/edit\/(\d+)/) || [])[1];
+    const r = id && ROWS.find((x) => x.workId === id);
+    if (!r) return;
+    ev.preventDefault(); ev.stopPropagation();
+    openEdit(r);
+  }, true);
 
   /* 起動 */
   $('#hba-log').textContent = JSON.parse(localStorage.getItem(LS_LOG) || '[]').join('\n');
