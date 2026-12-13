@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HRMOS勤怠 一括アシスト インストール</title>
+<style>
+  :root{--fg:#1f2937;--sub:#6b7280;--line:#e5e7eb;--bg:#f6f7f9;--blue:#2f6fde}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font-family:"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;line-height:1.7}
+  main{max-width:760px;margin:0 auto;padding:32px 20px 60px}
+  h1{font-size:24px;margin:0 0 4px}
+  .ver{color:var(--sub);font-size:14px;margin:0 0 28px}
+  .step{background:#fff;border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin:0 0 14px;display:grid;grid-template-columns:36px 1fr;gap:4px 14px}
+  .no{width:32px;height:32px;border-radius:50%;background:#eef2f7;color:#334155;font-weight:bold;display:flex;align-items:center;justify-content:center}
+  .step h2{font-size:17px;margin:4px 0 6px}
+  .step p,.step ul{margin:0 0 8px;font-size:15px}
+  .step ul{padding-left:20px}
+  .btns{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 4px}
+  a.btn{display:inline-block;padding:9px 16px;border:1px solid #cbd5e1;border-radius:6px;color:var(--fg);text-decoration:none;background:#fff;font-size:15px}
+  a.btn:hover{background:#f3f6fb}
+  a.btn.p{background:var(--blue);border-color:var(--blue);color:#fff;font-size:17px;padding:12px 26px}
+  a.btn.p:hover{filter:brightness(.95)}
+  .note{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px 20px;font-size:14px;color:#374151}
+  .note h3{font-size:15px;margin:0 0 6px}
+  .note ul{margin:0;padding-left:20px}
+  code{background:#f1f3f6;padding:1px 6px;border-radius:4px;font-size:13px}
+</style>
+</head>
+<body>
+<main>
+  <h1>HRMOS勤怠 一括アシスト</h1>
+  <p class="ver">配布版　<span id="ver">本体の版を確認中…</span></p>
+
+  <section class="step">
+    <div class="no">1</div>
+    <div>
+      <h2>Tampermonkey を入れる</h2>
+      <p>使っているブラウザのボタンを押して、拡張機能「Tampermonkey」を追加します。すでに入っていれば次へ進んでください。</p>
+      <div class="btns">
+        <a class="btn" href="https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo" target="_blank" rel="noopener">Chrome</a>
+        <a class="btn" href="https://microsoftedge.microsoft.com/addons/detail/tampermonkey/iikmkjmpaadaobahmlepeloendndfphd" target="_blank" rel="noopener">Edge</a>
+        <a class="btn" href="https://addons.mozilla.org/firefox/addon/tampermonkey/" target="_blank" rel="noopener">Firefox</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="step">
+    <div class="no">2</div>
+    <div>
+      <h2>Chrome・Edge の人だけ：スクリプトの実行を許可する</h2>
+      <ul>
+        <li>アドレス欄に <code>chrome://extensions</code>（Edgeは <code>edge://extensions</code>）と入れて開きます。</li>
+        <li>Tampermonkey の［詳細］を開き、「ユーザー スクリプトを許可する」をオンにします。</li>
+        <li>その項目がない場合は、画面右上の「デベロッパー モード」をオンにします。</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="step">
+    <div class="no">3</div>
+    <div>
+      <h2>一括アシストをインストールする</h2>
+      <p>下のボタンを押すと、Tampermonkey の画面が開きます。［インストール］を押してください。</p>
+      <div class="btns">
+        <a class="btn p" href="https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/hrmos-bulk-assist-dist.user.js">インストール</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="step">
+    <div class="no">4</div>
+    <div>
+      <h2>HRMOS で確かめる</h2>
+      <p>HRMOS勤怠の「勤怠承認」の一括承認画面を開き直します。表の上にボタンの帯が出ていれば完了です。帯の［サマリ］を開くと、見出しに版の番号が出ます。</p>
+    </div>
+  </section>
+
+  <section class="step">
+    <div class="no">5</div>
+    <div>
+      <h2>使い始める</h2>
+      <ul>
+        <li>最初は「試行モード」です。画面の一番上にオレンジの線が出ている間は、HRMOSには何も保存されません。</li>
+        <li>帯の右端の［学習］を1回押すと、過去の記録から一人ひとりのいつもの出勤時刻を覚えます。</li>
+        <li>慣れたら、［サマリ］→［設定］→「本番モード」にチェック→［保存］で本番に切り替えます。</li>
+      </ul>
+    </div>
+  </section>
+
+  <div class="note">
+    <h3>知っておくこと</h3>
+    <ul>
+      <li>新しい版は自動で入れ替わります。インストールし直す必要はありません。</li>
+      <li>試行・本番の切り替えと学習した内容は、ブラウザごとに保存されます。別のパソコンで使うときは、そこでも学習と切り替えをしてください。</li>
+      <li>帯が出ないときは、HRMOSの画面を再読み込みしてください。それでも出ないときは、管理者に連絡してください。</li>
+    </ul>
+  </div>
+</main>
+<script>
+  fetch('https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/hrmos-bulk-assist.stable.js?t=' + Date.now(), { cache: 'no-store' })
+    .then((r) => r.text())
+    .then((t) => { const m = t.match(/本体 v([\d.]+)/); document.getElementById('ver').textContent = m ? 'v' + m[1] : ''; })
+    .catch(() => { document.getElementById('ver').textContent = ''; });
+</script>
+</body>
+</html>
