@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HRMOS勤怠 修正画面の調査（読み取りのみ）
 // @namespace    https://gworker.jp/
-// @version      1.2.1
+// @version      1.3.0
 // @description  一括承認画面から修正画面の作りを調べて書き出す。「テスト送信」だけは、HRMOSが必ず断る値を1回送る
 // @match        https://p.ieyasu.co/*bulk_approvals*
 // @grant        none
@@ -181,6 +181,36 @@
     out.push(`画面にいない人：${missing.length}人${missing.length ? '　' + missing.slice(0, 30).map(([, v]) => `${v.p}P ${v.no}`).join('、') : ''}`);
     out.push(`画面に2回出ている人：${dup.length}人${dup.length ? '　' + dup.slice(0, 30).join('、') : ''}`);
     out.push(`HRMOSにいないのに画面にいる人：${extra.length}人`);
+  });
+
+  // 近道：1ページの人数を増やせるか、申請状況で絞って読めるかを調べる（読み取りのみ）
+  mk('近道', async (out) => {
+    const countOf = async (mod) => {
+      const u = new URL(location.href); u.searchParams.delete('page'); mod(u);
+      const t0 = Date.now();
+      const doc = parse(await (await fetch(u.toString(), { credentials: 'include' })).text());
+      const n = [...doc.querySelectorAll('#editGraphTable tr')].filter((tr) => tr.querySelector('td.cellName')).length;
+      let maxPage = 1;
+      doc.querySelectorAll('a[href*="page="]').forEach((a) => { const k = parseInt(new URL(a.getAttribute('href'), location.origin).searchParams.get('page'), 10); if (k > maxPage && k < 1000) maxPage = k; });
+      return { n, maxPage, ms: Date.now() - t0, url: u.search };
+    };
+    out.push('== 1ページの人数（per）を増やせるか ==');
+    for (const per of [50, 100, 200, 500]) {
+      const r = await countOf((u) => u.searchParams.set('per', String(per)));
+      out.push(`per=${per}：1ページ目 ${r.n}人・全${r.maxPage}ページ・${r.ms}ms`);
+    }
+    out.push('', '== 申請状況の選択肢 ==');
+    const sels = [...document.querySelectorAll('select')].filter((s) => /status|申請/.test((s.name || '') + (s.id || '') + txt(s.options[0])));
+    sels.forEach((s) => out.push(`select name=${s.name} id=${s.id}　選択肢：${[...s.options].map((o) => `${o.value}:${txt(o)}`).join(' | ')}`));
+    const st = sels.find((s) => /works_status/.test(s.name || s.id)) || sels[0];
+    if (st) {
+      out.push('', '== 申請状況で絞ったときの人数 ==');
+      for (const o of [...st.options]) {
+        const r = await countOf((u) => { u.searchParams.set(st.name, o.value); });
+        out.push(`${o.value || '(空)'}:${txt(o)}　1ページ目 ${r.n}人・全${r.maxPage}ページ・${r.ms}ms`);
+      }
+    }
+    out.push('', `今の画面のURLの条件：${location.search}`);
   });
 
   // 4) 申請待ちの人の画面（読み取りのみ）
