@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.33.1（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.33.2（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.33.1'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.33.2'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -531,6 +531,8 @@
     e && e.brk === 'none' && '休憩なし',
     e && e.end && `退勤 ${e.end}`,
   ].filter(Boolean).join(' ');
+  // 出勤時刻の変更が残っている行は、登録だけにする（承認しない）
+  const startOnlyReg = (r) => !!pendingEdit(r).start;
   function stepJob(r, step, approve) {
     const e = pendingEdit(r, step);
     if (!hasPending(e) && !approve) return null;
@@ -1589,7 +1591,9 @@
       // 承認ボタン：直す内容が残っていても、すべて登録済でも、承認できる状態なら右端に出す
       const canGo = !fixBusy[r.workId] && (pending || r.ready || (isSelectable(r) && !blockReason(r)));
       const waitGo = !fixBusy[r.workId] && !r.canApprove && !isTodayPage && r.editUrl && !blockReason(r) && !r.needStart && !r.noShow;
-      const act = `${isSelectable(r) ? ckBox(r) : ''}${canGo && r.canApprove ? '<button type="button" class="p hsa">承認</button>' : waitGo ? '<button type="button" class="p hwa">承認</button>' : canGo ? '<button type="button" class="p hsa">承認</button>' : ''}`;
+      // 出勤時刻を変えるときは登録だけ（承認はしない）
+      const goLbl = startOnlyReg(r) ? '登録' : '承認';
+      const act = `${isSelectable(r) ? ckBox(r) : ''}${canGo && r.canApprove ? `<button type="button" class="p hsa">${goLbl}</button>` : waitGo ? '<button type="button" class="p hwa">承認</button>' : canGo ? `<button type="button" class="p hsa">${goLbl}</button>` : ''}`;
       return `<span class="hba-grid">${err}${rows.join('')}</span>${act ? `<span class="hba-act">${act}</span>` : ''}`;
     }
     if (r.ready) return `<span class="hba-grid">${err}${item('<span class="tg s-ok">⑤ 承認できます</span>')}</span><span class="hba-act">${ckBox(r)}<button type="button" class="p hsa">承認</button></span>`;
@@ -1638,7 +1642,8 @@
       const why = blockReason(r);
       if (why) { log(`保留：${r.empNo} ${r.name}（${why}）`); return; }
       const pe = pendingEdit(r);
-      if (hasPending(pe)) { if (r.editUrl) jobs.push({ r, edit: true, approve: true, e: pe, run: () => submitEdit(r, pe, true) }); }
+      // 出勤時刻を変える行は登録だけ（承認しない）
+      if (hasPending(pe)) { const ap = !pe.start; if (r.editUrl) jobs.push({ r, edit: true, approve: ap, e: pe, run: () => submitEdit(r, pe, ap) }); }
       else if (r.ready) jobs.push({ r, approve: true, run: () => putApprove(r) });
       else if (isWaitApprovable(r)) jobs.push({ r, edit: true, approve: true, e: {}, run: () => submitEdit(r, {}, true) });
     });
@@ -1667,7 +1672,7 @@
       // 送信中・送信待ちの間も、文字はそのままでグレーにして残す
       const qa = queuedIds.has(r.workId) ? queuedIds.get(r.workId) : busyIds.has(r.workId) ? busyIds.get(r.workId) : null;
       if (qa !== null) {
-        box.querySelectorAll(qa ? '.hsa, .hwa' : '.hsave, .hstsave').forEach((b) => { b.classList.add('hq'); b.disabled = true; });
+        box.querySelectorAll(qa ? '.hsa, .hwa' : '.hsave, .hstsave, .hsa').forEach((b) => { b.classList.add('hq'); b.disabled = true; });
       }
       // 説明文は画面に出さず、直前の項目にマウスを乗せたときの表示に回す
       box.querySelectorAll('.why').forEach((w) => {
@@ -1710,7 +1715,7 @@
       const one = (job, label, badSel) => { if (!job) { if (badSel) bad(badSel); return; } runJobs([job], label, { quick: true }); };
       box.querySelectorAll('.hsave').forEach((b) => { const st = b.dataset.step; b.onclick = () => one(stepJob(r, st, false), { off: '休みの区分変更', brk: '休憩の保存', end: '退勤の保存' }[st] || '保存', st === 'end' ? '.hpe' : st === 'brk' ? '.hbk' : null); });
       box.querySelectorAll('.hstsave').forEach((b) => (b.onclick = () => one(stepJob(r, 'start', false), '出勤時刻の保存', '.hps')));
-      if (q('.hsa')) q('.hsa').onclick = () => one(r.ready && !hasPending(pendingEdit(r)) ? { r, approve: true, run: () => putApprove(r) } : stepJob(r, null, true), r.ready && !hasPending(pendingEdit(r)) ? '承認' : '保存・承認');
+      if (q('.hsa')) q('.hsa').onclick = () => (startOnlyReg(r) ? one(stepJob(r, null, false), '保存') : one(r.ready && !hasPending(pendingEdit(r)) ? { r, approve: true, run: () => putApprove(r) } : stepJob(r, null, true), r.ready && !hasPending(pendingEdit(r)) ? '承認' : '保存・承認'));
       if (q('.happ')) q('.happ').onclick = () => one({ r, approve: true, run: () => clickApprove(r) }, '承認');
       if (q('.hwa')) q('.hwa').onclick = () => one({ r, edit: true, approve: true, e: {}, run: () => submitEdit(r, {}, true) }, '承認');
     });
