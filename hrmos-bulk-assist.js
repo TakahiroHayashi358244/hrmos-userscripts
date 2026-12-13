@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.29.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.30.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.29.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.30.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -22,7 +22,8 @@
     showAll: true,
     fullSpanMin: 480,       // 出勤〜退勤がこの分数以上ならフルタイム（休憩1時間）
     shortSpanMax: 360,      // 出勤〜退勤がこの分数以下ならショートタイム（休憩なし）
-    breakStart: '12:00',    // フルタイムの休憩開始（勤務時間に収まらないときは勤務の真ん中）          // 2ページ目以降の行も今の表に付け足して全件を1画面に表示
+    breakStart: '12:00',    // フルタイムの休憩開始（勤務時間に収まらないときは勤務の真ん中）
+    nightBreakStart: '01:30', // 夜勤（日またぎ）のフルタイムの休憩開始（翌日の時刻）          // 2ページ目以降の行も今の表に付け足して全件を1画面に表示
     dryRun: !window.__HBA_DIST, // 試行モード：送信内容をログに出すだけ（配布版は最初から本番）
   };
   let S = (() => { try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}')); } catch (e) { return Object.assign({}, DEFAULTS); } })();
@@ -425,8 +426,16 @@
     if (active && isTime(sT) && isTime(eT)) {
       const s = toMin(sT), en = toMin(eT);
       const rest = isTime(r.rest) ? toMin(r.rest) : 0;
-      if (en <= s) r.brk = { check: true, why: '日またぎ：休憩は手動で確認' };
-      else {
+      if (en <= s || r.endNext) {
+        // 夜勤（日またぎ）：フルタイムは翌日の決まった時刻から1時間、ショートは休憩なし、それ以外は要確認
+        const e2 = en + 1440, span = e2 - s;
+        const nb = toMin(S.nightBreakStart);
+        const nbAbs = nb === null ? null : (nb < s ? nb + 1440 : nb); // 出勤より前の時刻なら翌日として扱う
+        const exp = span >= S.fullSpanMin ? 60 : span <= S.shortSpanMax ? 0 : null;
+        const fits = nbAbs !== null && nbAbs >= s + 60 && nbAbs + 60 <= e2 - 30;
+        if (exp === null || (exp && !fits)) r.brk = { check: true, why: `日またぎ・勤務${dur(span)}・休憩${dur(rest)}：要確認` };
+        else if (rest !== exp) r.brk = { need: true, exp, night: exp ? nbAbs >= 1440 : false, times: exp ? [toHHMM(nbAbs % 1440), toHHMM((nbAbs + 60) % 1440)] : null, why: exp ? `夜勤フルタイム（勤務${dur(span)}）：休憩1時間` : `夜勤ショート（勤務${dur(span)}）：休憩なし` };
+      } else {
         const span = en - s;
         const exp = span >= S.fullSpanMin ? 60 : span <= S.shortSpanMax ? 0 : null;
         if (exp === null) r.brk = { check: true, why: `勤務${dur(span)}・休憩${dur(rest)}：要確認`, times: breakTimes(s, en) };
@@ -457,7 +466,7 @@
     if ((!step || step === 'start') && (r.needStart || ag.start) && isTime(startVal(r))) e.start = startVal(r);
     if (!step || step === 'brk') {
       const v = brkVal(r);
-      if (r.brk && (v === 'full' || v === 'none')) { e.brk = v; if (v === 'full') [e.brkStart, e.brkEnd] = r.brk.times || breakTimes(toMin(r.startReg), toMin(endVal(r))); }
+      if (r.brk && (v === 'full' || v === 'none')) { e.brk = v; if (v === 'full') { [e.brkStart, e.brkEnd] = r.brk.times || breakTimes(toMin(r.startReg), toMin(endVal(r))); e.brkNext = !!r.brk.night; } }
     }
     if ((!step || step === 'end') && (r.endFix || ag.end) && isTime(endVal(r))) e.end = endVal(r);
     return e;
@@ -653,6 +662,7 @@
     ['fullSpanMin', 'フルタイムとみなす勤務の長さ(分・以上)'],
     ['shortSpanMax', 'ショートタイムとみなす勤務の長さ(分・以下)'],
     ['breakStart', 'フルタイムの休憩開始時刻'],
+    ['nightBreakStart', '夜勤の休憩開始時刻（翌日）'],
   ];
   const setBox = $('#hba-set');
   $('#hba-setbtn').onclick = () => {
@@ -1004,7 +1014,14 @@
         const names = ['work[break_1_start_at_str]', 'work[break_1_end_at_str]', 'work[break_2_start_at_str]', 'work[break_2_end_at_str]', 'breaks[0][start_at_str]', 'breaks[0][end_at_str]'];
         const before = names.filter((n) => fd.get(n)).map((n) => `${n.replace(/_at_str/, '').replace(/^work\[|\]$/g, '')}=${fd.get(n)}`).join(' ') || 'なし';
         names.forEach((n) => { if (fd.has(n)) fd.set(n, ''); });
+        // 空にした休憩の「翌日」も外す（あとで1時間を入れるときは下で付け直す）
+        ['break_1_start', 'break_1_end', 'break_2_start', 'break_2_end'].forEach((k) => { fd.delete(`next_day_${k}`); if (fd.has(`work[next_day_${k}]`)) fd.set(`work[next_day_${k}]`, '0'); });
         if (e.brk === 'full') {
+          // 夜勤の休憩は、開始・終了に「翌日」を付ける（HRMOSの画面のチェックと同じ：あり=1／なし=0）
+          ['start', 'end'].forEach((k) => {
+            if (e.brkNext) fd.set(`next_day_break_1_${k}`, '1'); else fd.delete(`next_day_break_1_${k}`);
+            if (fd.has(`work[next_day_break_1_${k}]`)) fd.set(`work[next_day_break_1_${k}]`, e.brkNext ? '1' : '0');
+          });
           fd.set('work[break_1_start_at_str]', e.brkStart);
           fd.set('work[break_1_end_at_str]', e.brkEnd);
           changes.push(`休憩 [${before}]→${e.brkStart}〜${e.brkEnd}`);
@@ -1079,7 +1096,7 @@
     const ed = edits[id] || {};
     if (e.kubun) { d.off = e.kubun; delete ag.off; delete ed.kubun; }
     if (e.start) { d.start = e.start; delete ag.start; delete ed.start; }
-    if (e.brk) { d.brk = e.brk === 'full' ? `1時間（${e.brkStart}〜${e.brkEnd}）` : 'なし'; delete ag.brk; delete ed.brk; }
+    if (e.brk) { d.brk = e.brk === 'full' ? `1時間（${e.brkNext ? '翌 ' : ''}${e.brkStart}〜${e.brkEnd}）` : 'なし'; delete ag.brk; delete ed.brk; }
     if (e.end) { d.end = e.end; delete ag.end; delete ed.end; }
     patchRow(r, e);
     savedNow.add(id);
@@ -1486,7 +1503,7 @@
           `<select class="hbk">
           ${v === '' ? '<option value="" selected>選んでください</option>' : ''}
           <option value="keep" ${v === 'keep' ? 'selected' : ''}>そのまま（確認済み）</option>
-          <option value="full" ${v === 'full' ? 'selected' : ''}>1時間${t[0] ? `（${t[0]}〜${t[1]}）` : ''}</option>
+          <option value="full" ${v === 'full' ? 'selected' : ''}>1時間${t[0] ? `（${r.brk.night ? '翌 ' : ''}${t[0]}〜${t[1]}）` : ''}</option>
           <option value="none" ${v === 'none' ? 'selected' : ''}>なし</option></select><span class="why">${esc(r.brk.why)}</span>`,
           '<button type="button" class="hsave" data-step="brk">登録</button>'));
       }
