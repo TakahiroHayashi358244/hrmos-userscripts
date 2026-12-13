@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.34.3（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.34.4（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.34.3'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.34.4'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1438,7 +1438,7 @@
   .hba-in label.hba-r{height:auto;display:flex;flex-direction:column}
   .hba-in input.hrsv,.hba-in input.hround{flex:0 0 auto;min-width:15px;min-height:15px}
   .hba-in label.hsel input{width:14px;height:14px;margin:0}
-  th .hba-head{display:flex;gap:6px;justify-content:center;margin-top:4px}
+  th .hba-head{display:flex;gap:6px;justify-content:flex-end;margin-top:4px}
   th .hba-head button{font-size:12px;height:24px;padding:0 10px;border:1px solid #cbd5e1;border-radius:4px;background:#fff;cursor:pointer;font-weight:normal;white-space:nowrap}
   th .hba-head button.p{background:#2f6fde;border-color:#2f6fde;color:#fff}
   .hba-in input[type=checkbox]:not(.hrsv){width:12px;height:12px;margin:0}
@@ -1647,6 +1647,14 @@
     box.querySelector('.hsall').textContent = allOn ? '選択を外す' : '全て選択';
     box.querySelector('.hsall').onclick = () => { vis.forEach((r) => (allOn ? checked.delete(r.workId) : checked.add(r.workId))); render(); };
     const ap = box.querySelector('.hsapp');
+    // 右端を、行の右側の［承認］ボタンの右端にそろえる
+    requestAnimationFrame(() => {
+      const act = [...document.querySelectorAll('#editGraphTable .hba-act')].find((a) => a.offsetParent);
+      if (!act) return;
+      const cur = parseFloat(box.style.marginRight) || 0;
+      const d = box.getBoundingClientRect().right - act.getBoundingClientRect().right;
+      if (Math.abs(d) > 0.5) box.style.marginRight = `${Math.max(0, cur + d)}px`;
+    });
     // ほかの手順と同じ：退勤済みの人は登録して承認、まだ退勤していない人は出勤時刻などを登録だけ
     const tg = ROWS.filter((r) => inView(r) && checked.has(r.workId) && isSelectable(r));
     const n = tg.length;
