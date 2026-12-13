@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.27.2（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.27.3（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.27.2'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.27.3'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1670,20 +1670,26 @@
         if (v !== seg.value) changes.push(`区分 ${txt(seg.selectedOptions[0])}→${txt(bd.querySelector('.ps2').selectedOptions[0])}`);
         fd.set('work[segment_id]', v);
       }
+      let extraUsed = false;
       bd.querySelectorAll('input.pt').forEach((i) => {
         const n = i.dataset.n, v = i.value.trim();
         if (v && !isTime(v)) { i.classList.add('hba-bad'); }
+        // 休憩（追加）はHRMOSでは使うまで無効の欄。空のままなら送らない
+        if (f(n).disabled) { if (!v) return; extraUsed = true; }
         if ((f(n).value || '') !== v) changes.push(`${n.replace(/^work\[|\]$|_at_str/g, '')} ${f(n).value || '空'}→${v || '空'}`);
         fd.set(n, v);
       });
+      // 休憩（追加）を使うときは、HRMOSが「＋」で欄を足したときと同じ付属の値も送る
+      if (extraUsed) ['breaks[0][id]', 'breaks[0][idx]', 'breaks[0][auto]'].forEach((n) => { const h = f(n); if (h && !fd.has(n)) fd.set(n, h.value); });
       if (bd.querySelector('input.pt.hba-bad')) { er.textContent = '時刻は 08:00 の形で入れてください'; er.hidden = false; return; }
       bd.querySelectorAll('input[data-c]').forEach((c) => {
         const n = c.dataset.c;
         const orig = f(n);
-        if (orig && orig.checked === c.checked) return; // 変えていない「翌日」は、HRMOSの元の値のまま送る
+        if (orig && orig.disabled && !extraUsed) return; // 使っていない休憩（追加）の「翌日」は送らない
+        if (orig && !orig.disabled && orig.checked === c.checked) return; // 変えていない「翌日」は、HRMOSの元の値のまま送る
         if (c.checked) fd.set(n, orig && orig.value ? orig.value : '1'); else fd.delete(n);
         const h = f(`work[${n}]`);
-        if (h) fd.set(`work[${n}]`, c.checked ? onVal : '');
+        if (h) fd.set(`work[${n}]`, c.checked ? onVal : '0'); // チェックなしは HRMOS と同じく 0
       });
       if (bd.querySelector('.pcm')) fd.set('work[comment]', bd.querySelector('.pcm').value);
       const btn = form.querySelector(approve ? '#approved_button' : '#submit_button');
