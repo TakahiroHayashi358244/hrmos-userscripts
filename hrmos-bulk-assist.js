@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.32.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.33.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.32.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.33.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -65,10 +65,24 @@
 
   /* ================= 表の読み取り ================= */
   const tm = (td, k) => txt(td?.querySelector(k)).replace(/^翌\s*/, '');
+  /* ---- 対象外の人（雇用形態が管理監督者）---- */
+  // 絞り込み欄の「雇用形態」で管理監督者を選んだ一覧を読み、その人たちの社員番号を覚えておく
+  const LS_MGR = 'hba_mgr_v1';
+  const MGR_SET = new Set((() => { try { return JSON.parse(localStorage.getItem(LS_MGR) || '[]'); } catch (e) { return []; } })());
+  const isMgr = (no) => !!no && MGR_SET.has(no);
+  let mgrTrs = [];             // 今の表にいる対象外の人の行
+  const mgrFilter = () => {
+    for (const sel of document.querySelectorAll('select')) {
+      const o = [...sel.options].find((x) => /管理監督者/.test(x.textContent || ''));
+      if (o && sel.name) return { [sel.name]: o.value };
+    }
+    return null;
+  };
   function readRows(root = document, live = true, page = 1) {
     const table = root.getElementById('editGraphTable');
     if (!table) return [];
     const rows = [];
+    if (live) mgrTrs = [];
     const headTr = [...table.querySelectorAll('tr')].find((tr) => tr.querySelector('th') && /休憩時間/.test(tr.textContent));
     const restIdx = headTr ? [...headTr.children].findIndex((th) => norm(th.textContent).startsWith('休憩時間')) : -1;
     table.querySelectorAll('tr').forEach((tr) => {
@@ -82,6 +96,8 @@
       const st = tr.querySelector('td.cellTime01');
       const en = tr.querySelector('td.cellTime02');
       const btnTd = tr.querySelector('td.cellBtn');
+      const no = (nameTd.childNodes[0]?.textContent || '').trim();
+      if (isMgr(no)) { if (live) mgrTrs.push(tr); return; }
       rows.push({
         tr: live ? tr : null, workId,
         empNo: (nameTd.childNodes[0]?.textContent || '').trim(),
@@ -335,9 +351,23 @@
     return rows;
   }
   // その日の全員の人数：1ページ1人で読み、ページ数を人数として使う（軽い）
-  async function countDayTotal(ds) {
-    const doc = await fetchDoc(dayQuery(ds, { per: '1', works_status: '' }));
+  async function countDayTotal(ds, extra) {
+    const doc = await fetchDoc(dayQuery(ds, Object.assign({ per: '1', works_status: '' }, extra || {})));
     return doc.querySelector('#editGraphTable td.cellName') ? maxPageOf(doc) : 0;
+  }
+  // 管理監督者の社員番号を読み直す（今開いている日の一覧から）。増えたら true
+  async function refreshMgr() {
+    const mf = mgrFilter();
+    if (!mf || !pageDate) return false;
+    const q = Object.assign({ per: '500', works_status: '' }, mf);
+    const before = MGR_SET.size;
+    const take = (doc) => doc.querySelectorAll('#editGraphTable td.cellName').forEach((td) => { const no = (td.childNodes[0]?.textContent || '').trim(); if (no) MGR_SET.add(no); });
+    const doc = await fetchDoc(dayQuery(pageDate, q));
+    take(doc);
+    const pc = maxPageOf(doc);
+    for (let p = 2; p <= pc; p++) { await sleep(300); take(await fetchDoc(dayQuery(pageDate, q, p))); }
+    if (MGR_SET.size !== before) { localStorage.setItem(LS_MGR, JSON.stringify([...MGR_SET])); return true; }
+    return false;
   }
   // 日ごとの数：帯と同じ①〜⑤・承認済と、未承認（承認していない人）
   const countRows = (rows, live = false) => {
@@ -396,8 +426,11 @@
           const r1 = await fetchDayRows(ds, { works_status: '1' }); await sleep(300);
           const r2 = await fetchDayRows(ds, { works_status: '2' }); await sleep(300);
           const total = await countDayTotal(ds); await sleep(300);
+          // 対象外の人（管理監督者）は承認済の数にも入れない
+          const mf = mgrFilter();
+          const mgrN = mf ? await countDayTotal(ds, mf) : 0; if (mf) await sleep(300);
           c = countRows(r1.concat(r2));
-          c.done = Math.max(0, total - c.n); c.nm.done = [];
+          c.done = Math.max(0, total - mgrN - c.n); c.nm.done = [];
         }
         PEND = { at: Date.now(), days: Object.assign({}, PEND.days, { [ds]: c }) }; savePend(); drawDays();
       }
@@ -1610,6 +1643,14 @@
   }
 
   function renderInline() {
+    // 対象外の人の行は備考欄に何も出さない（空の枠だけ置いて、書き直しの対象にしない）
+    mgrTrs.forEach((tr) => {
+      const td = tr.querySelector('td.cellMemo');
+      if (!td) return;
+      let box = td.querySelector('.hba-in');
+      if (!box) { box = document.createElement('div'); box.className = 'hba-in'; td.appendChild(box); }
+      box.className = 'hba-in'; box.innerHTML = '';
+    });
     ROWS.filter((r) => r.live && r.tr).forEach((r) => {
       const td = r.tr.querySelector('td.cellMemo');
       if (!td) return;
@@ -1914,6 +1955,7 @@
       const show = keep || ((!fn || (rowFilter === 'hb-done' ? fn(r) : (!settled.has(r.workId) && fn(r)))) && (!sf || sf(r)));
       r.tr.style.display = show ? '' : 'none';
     });
+    mgrTrs.forEach((tr) => (tr.style.display = fn || shiftFilter ? 'none' : ''));
     document.querySelectorAll('tr.hba-pagesep').forEach((t) => (t.style.display = fn || shiftFilter ? 'none' : ''));
     // 絞り込み中は、その手順で確認する列の文字の部分を手順の色で薄く塗る
     document.querySelectorAll('#editGraphTable [data-hbc]').forEach((el) => el.removeAttribute('data-hbc'));
@@ -2004,6 +2046,7 @@
   updateMode();
   setTimeout(async () => {
     render(); await loadOtherPages(); render();
+    try { if (await refreshMgr()) render(); } catch (e) { log(`管理監督者の確認に失敗：${e.message}`); }
     // その日に初めて開いたときは、学習を自動で行う（まだ覚えていない日だけを読み足す）
     const AUTO_KEY = 'hba_autolearn_' + (new URL(location.href).searchParams.get('lodgment') || 'all');
     const todayKey = ymd(new Date());
