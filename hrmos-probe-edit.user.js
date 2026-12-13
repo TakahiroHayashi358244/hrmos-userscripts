@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HRMOS勤怠 修正画面の調査（読み取りのみ）
 // @namespace    https://gworker.jp/
-// @version      1.1.1
+// @version      1.1.2
 // @description  一括承認画面から修正画面の作りを調べて書き出す。「テスト送信」だけは、HRMOSが必ず断る値を1回送る
 // @match        https://p.ieyasu.co/*bulk_approvals*
 // @grant        none
@@ -99,15 +99,30 @@
 
   // 3) 夜勤（日またぎ）の人の「翌日」まわり（読み取りのみ）
   mk('夜勤', async (out) => {
-    const tr = rows().find((r) => {
-      if (/翌/.test(txt(r.querySelector('td.cellTime02')))) return true; // 日またぎの退勤は「翌」付きで出る
+    const all = [...document.querySelectorAll('#editGraphTable tr')].filter((tr) => tr.querySelector('td.cellName'));
+    const isN = (r) => {
+      const t2 = txt(r.querySelector('td.cellTime02'));
+      if (/翌/.test(t2)) return true;
       const s = toMin(cell(r, 'cellTime01', 'item01') || cell(r, 'cellTime01', 'item02'));
-      const e = toMin(cell(r, 'cellTime02', 'item01') || cell(r, 'cellTime02', 'item02'));
-      return s !== null && e !== null && e <= s;
+      const e = toMin((cell(r, 'cellTime02', 'item01') || cell(r, 'cellTime02', 'item02')).replace(/^翌\s*/, ''));
+      return (s !== null && e !== null && e <= s) || (s !== null && s >= 17 * 60);
+    };
+    const night = all.filter(isN);
+    out.push(`一覧の行 ${all.length} 件のうち、夜勤らしい行 ${night.length} 件`, '');
+    night.slice(0, 5).forEach((r) => {
+      out.push(`社員番号 ${empNo(r)}　鉛筆 ${r.querySelector('td.cellDate a[href*="/edit/"]') ? 'あり' : 'なし'}　申請承認欄「${txt(r.querySelector('td.cellBtn')).slice(0, 20)}」`);
+      out.push('  出勤欄 ' + (r.querySelector('td.cellTime01')?.innerHTML || '').replace(/\s+/g, ' ').trim().slice(0, 300));
+      out.push('  退勤欄 ' + (r.querySelector('td.cellTime02')?.innerHTML || '').replace(/\s+/g, ' ').trim().slice(0, 300));
     });
-    if (!tr) { out.push('この日の一覧に、日をまたぐ人が見つかりませんでした。夜勤のいる日に開いて押してください。'); return; }
+    if (!night.length) {
+      out.push('夜勤らしい行が見つからないため、退勤欄の中身を先頭3件だけ書き出します：');
+      all.slice(0, 3).forEach((r) => out.push(`  ${empNo(r)}  ` + (r.querySelector('td.cellTime02')?.innerHTML || '').replace(/\s+/g, ' ').trim().slice(0, 300)));
+      return;
+    }
+    const tr = night.find((r) => r.querySelector('td.cellDate a[href*="/edit/"]'));
+    if (!tr) { out.push('', '夜勤の行に鉛筆アイコンがないため、修正画面は読めませんでした。'); return; }
     const { form } = await getForm(tr);
-    out.push(`社員番号 ${empNo(tr)}`, '');
+    out.push('', `== 修正画面（社員番号 ${empNo(tr)}）==`);
     if (!form) { out.push('修正フォームが見つかりません'); return; }
     dumpForm(form, out, /next_day|_at_str|segment|status/);
   });
