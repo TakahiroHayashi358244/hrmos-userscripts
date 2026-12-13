@@ -1,10 +1,10 @@
-// HRMOS勤怠 一括アシスト 本体 v5.22.1（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.23.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.22.1'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.23.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -573,8 +573,8 @@
   panel.id = 'hba-panel';
   panel.innerHTML = `
     <div class="hd">
-      <b>一括アシスト</b><span class="sub">v${HBA_VER}</span><span class="sub">${esc(pageDate || '')}</span>
-      <span id="hba-mode" class="mode" title="クリックで切り替え"></span>
+      <b>サマリ</b><span class="sub">v${HBA_VER}</span><span class="sub">${esc(pageDate || '')}</span>
+      <span id="hba-mode" class="mode" title="クリックで切り替え" style="display:none"></span>
       <span id="hba-pages" class="sub"></span>
       <span style="flex:1"></span>
       <button id="hba-reload">再読込</button>
@@ -597,7 +597,8 @@
     render();
   };
   $('#hba-close').onclick = () => panel.classList.remove('open');
-  $('#hba-reload').onclick = async () => { render(); await loadOtherPages(); render(); };
+  // 再読込：表を読み直し、過去の未承認も読み直す（［実行］［やめる］の確認を出す）
+  $('#hba-reload').onclick = async () => { if (!pendScanning) pendAsk = true; render(); await loadOtherPages(); render(); };
 
   const updateMode = () => {
     const m = $('#hba-mode');
@@ -638,10 +639,16 @@
     setBox.classList.toggle('open');
     setBox.innerHTML = SET_FIELDS.map(([k, l]) => `<label>${l}<input type="${typeof DEFAULTS[k] === 'string' ? 'text' : 'number'}" data-k="${k}" value="${S[k]}"></label>`).join('') +
       `<label class="cb"><input type="checkbox" id="hba-showall" ${S.showAll ? 'checked' : ''}>全ページを1画面に表示（次回の読み込みから）</label>` +
+      `<label class="cb"><input type="checkbox" id="hba-live" ${S.dryRun ? '' : 'checked'}>本番モード（HRMOSに保存する）</label>` +
       `<div style="grid-column:1/-1"><button class="p" id="hba-setsave">保存</button></div>`;
     setBox.querySelector('#hba-setsave').onclick = () => {
       setBox.querySelectorAll('input[data-k]').forEach((i) => (S[i.dataset.k] = typeof DEFAULTS[i.dataset.k] === 'string' ? fixTime(i.value) : Number(i.value)));
       S.showAll = setBox.querySelector('#hba-showall').checked;
+      const live = setBox.querySelector('#hba-live').checked;
+      if (live === S.dryRun) {
+        if (live && !confirm('本番モードに切り替えます。以降の操作はHRMOSに保存されます。よろしいですか？')) setBox.querySelector('#hba-live').checked = false;
+        else { S.dryRun = !live; updateMode(); }
+      }
       saveSettings(); setBox.classList.remove('open'); log('設定を保存しました'); render();
     };
   };
@@ -1028,11 +1035,30 @@
   }
 
   let running = false, stopFlag = false;
+  // 送信中に押された行の［承認］［登録］は予約し、前の送信が終わったら順に送る
+  const jobQueue = [];
+  const queuedIds = new Map(); // workId -> true（承認）｜false（登録）
+  const runNextQueued = () => {
+    const n = jobQueue.shift();
+    if (!n) return;
+    n[0].forEach((j) => queuedIds.delete(j.r.workId));
+    setTimeout(() => runJobs(...n), 0);
+  };
   const dryNote = {};   // workId -> 試行した内容
   const doneNote = {};  // workId -> 保存した内容（再読込までの表示用）
   async function runJobs(jobs, label, opts = {}) {
-    if (running) return;
-    if (!jobs.length) { log(`${label}：対象がありません`); return; }
+    if (running) {
+      if (opts.quick) {
+        const fresh = jobs.filter((j) => !queuedIds.has(j.r.workId));
+        if (!fresh.length) return;
+        fresh.forEach((j) => queuedIds.set(j.r.workId, !!j.approve));
+        jobQueue.push([fresh, label, opts]);
+        log(`予約：${fresh.map((j) => `${j.r.empNo} ${j.r.name}`).join('、')}（前の送信が終わったら「${label}」します）`);
+        fresh.forEach((j) => renderOne(j.r));
+      }
+      return;
+    }
+    if (!jobs.length) { log(`${label}：対象がありません`); runNextQueued(); return; }
     const msg = `${jobs.length} 件を「${label}」します。\n` +
       jobs.slice(0, 8).map((j) => `・${j.r.empNo} ${j.r.name}`).join('\n') + (jobs.length > 8 ? `\n…ほか${jobs.length - 8}件` : '') +
       (S.dryRun ? '\n\n試行モードなので、HRMOSには送りません（下のログで内容を確認）' : '\n\n本番モード：HRMOSに保存されます');
@@ -1067,7 +1093,7 @@
     log(`${label}：成功 ${ok} 件、失敗 ${ng} 件${stopFlag ? '（途中で停止）' : ''}`);
     running = false;
     // 修正画面から保存した場合は一覧の表示が古いままなので、失敗がなければ再読み込み
-    if (!opts.quick && sent && jobs.some((j) => j.edit) && !ng) {
+    if (!opts.quick && sent && jobs.some((j) => j.edit) && !ng && !jobQueue.length) {
       if (approving) {
         reloadAfterApprove = true;
         log('承認の処理が終わったらページを再読み込みします');
@@ -1080,6 +1106,7 @@
       return;
     }
     render();
+    runNextQueued();
   }
 
   /* ================= 承認予約と裏での承認 ================= */
@@ -1343,6 +1370,7 @@
     if (rowState[r.workId] === 'done') {
       return `<span class="tg g">${esc(doneNote[r.workId] || '処理済')}</span>`;
     }
+    if (queuedIds.has(r.workId)) return `<span class="tg n">${queuedIds.get(r.workId) ? '承認' : '登録'}予約中</span>`;
     if (r.approved) return '';
     const err = rowState[r.workId] === 'err' ? item('<span class="tg w">失敗（ログ参照）</span>') : '';
     const rows = [];
