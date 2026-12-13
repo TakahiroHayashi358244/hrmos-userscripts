@@ -1,99 +1,166 @@
 // ==UserScript==
 // @name         HRMOS勤怠 修正画面の調査（読み取りのみ）
 // @namespace    https://gworker.jp/
-// @version      1.0.0
-// @description  一括承認画面から1人分の修正画面を裏で読み込み、入力欄の作りを書き出す。HRMOSには何も送らない
+// @version      1.1.0
+// @description  一括承認画面から修正画面の作りを調べて書き出す。「テスト送信」だけは、HRMOSが必ず断る値を1回送る
 // @match        https://p.ieyasu.co/*bulk_approvals*
 // @grant        none
 // @run-at       document-idle
+// @updateURL    https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/hrmos-probe-edit.user.js
+// @downloadURL  https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/hrmos-probe-edit.user.js
 // ==/UserScript==
 
-// HRMOSに保存（POST）は一切しない。修正画面を読み込んで中身を書き出すだけ。
+// 「画面」「区分変更」「夜勤」「申請待ち」は読み取りのみ。HRMOSには保存しない。
+// 「テスト送信」だけは、休憩2を「終わりが始まりより前」にした値を1回送り、HRMOSがどう断るかを見る。
 (function () {
   'use strict';
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname)) return;
 
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.textContent = '修正画面を調査';
-  btn.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:2147483646;padding:8px 14px;border:1px solid #94a3b8;border-radius:6px;background:#fff;font-size:13px;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.15)';
-  document.body.appendChild(btn);
-
   const txt = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
+  const parse = (html) => new DOMParser().parseFromString(html, 'text/html');
+  const rows = () => [...document.querySelectorAll('#editGraphTable tr')].filter((tr) => tr.querySelector('td.cellName') && tr.querySelector('td.cellDate a[href*="/edit/"]'));
+  const empNo = (tr) => (tr.querySelector('td.cellName')?.childNodes[0]?.textContent || '').trim();
+  const editUrl = (tr) => new URL(tr.querySelector('td.cellDate a[href*="/edit/"]').getAttribute('href'), location.origin).href;
+  const workId = (tr) => (editUrl(tr).match(/\/edit\/(\d+)/) || [])[1];
+  const cell = (tr, c, k) => txt(tr.querySelector(`td.${c} .${k}`));
+  const toMin = (s) => (/^\d{1,2}:\d{2}$/.test(s) ? s.split(':').reduce((h, m) => h * 60 + +m, 0) : null);
 
-  btn.onclick = async () => {
-    // 調べる人：社員番号を聞く（空なら一覧の最初の人）
-    const links = [...document.querySelectorAll('#editGraphTable td.cellDate a[href*="/edit/"]')];
-    if (!links.length) { alert('一覧の鉛筆アイコンが見つかりません'); return; }
-    const no = (prompt('調べる人の社員番号（空なら一覧の最初の人）', '') || '').trim();
-    let link = links[0];
-    if (no) {
-      const hit = links.find((a) => (a.closest('tr')?.querySelector('td.cellName')?.childNodes[0]?.textContent || '').trim() === no);
-      if (!hit) { alert(`社員番号 ${no} の行が見つかりません`); return; }
-      link = hit;
-    }
-    btn.disabled = true; btn.textContent = '読み込み中…';
-    const out = [];
-    try {
-      const url = new URL(link.getAttribute('href'), location.origin).href;
-      out.push('== 修正画面のURL ==', url.replace(/\d{5,}/g, (m) => m), '');
-      const res = await fetch(url, { credentials: 'include' });
-      out.push(`HTTP ${res.status}　最終URL ${res.url}`, '');
-      const html = await res.text();
-      const doc = new DOMParser().parseFromString(html, 'text/html');
-      const form = doc.getElementById('work_form') || doc.querySelector('form[action*="/works/"]');
-      if (!form) { out.push('修正フォームが見つかりません'); }
-      else {
-        out.push('== フォーム ==');
-        out.push(`id=${form.id} action=${form.getAttribute('action')} method=${form.getAttribute('method')} enctype=${form.getAttribute('enctype') || ''}`);
-        out.push(`onsubmit=${form.getAttribute('onsubmit') || ''} data=${JSON.stringify(Object.assign({}, form.dataset))}`, '');
-        out.push('== 入力欄（並び順） ==');
-        form.querySelectorAll('input, select, textarea, button').forEach((el) => {
-          const a = [el.tagName.toLowerCase(), el.type ? `type=${el.type}` : '', el.name ? `name=${el.name}` : '', el.id ? `id=${el.id}` : ''];
-          if (el.tagName === 'SELECT') a.push(`選択=${el.value}（${txt(el.selectedOptions[0])}）`, `選択肢=${[...el.options].map((o) => `${o.value}:${txt(o)}`).join(' | ')}`);
-          else if (el.type === 'checkbox' || el.type === 'radio') a.push(`value=${el.value}`, el.checked ? 'checked' : '未チェック');
-          else if (el.name !== 'authenticity_token') a.push(`value=${JSON.stringify(el.value)}`);
-          if (el.disabled) a.push('disabled');
-          if (el.required) a.push('required');
-          if (el.readOnly) a.push('readonly');
-          const d = Object.assign({}, el.dataset); if (Object.keys(d).length) a.push(`data=${JSON.stringify(d)}`);
-          if (el.getAttribute('onclick')) a.push(`onclick=${el.getAttribute('onclick')}`);
-          if (el.getAttribute('onchange')) a.push(`onchange=${el.getAttribute('onchange')}`);
-          out.push(a.filter(Boolean).join('  '));
-        });
-        out.push('');
-        out.push('== そのまま送ったときの中身（FormData、送信はしない） ==');
-        const fd = new FormData(form);
-        for (const [k, v] of fd.entries()) if (k !== 'authenticity_token') out.push(`${k} = ${JSON.stringify(v)}`);
-        out.push('');
-      }
-      // フォームの近くにある説明・エラー表示の場所
-      out.push('== 画面上のメッセージ欄らしきもの ==');
-      doc.querySelectorAll('#error_explanation, .errorExplanation, .alert, .flash, #flash, .notice, [class*="error"], [class*="alert"], [class*="message"]').forEach((e) => {
-        out.push(`${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}.${[...e.classList].join('.')}  「${txt(e).slice(0, 120)}」`);
-      });
-      out.push('');
-      // 送信前に動くスクリプト（時刻の組み立てなど）
-      out.push('== 画面内のスクリプト（送信・時刻・休憩に関係しそうな部分） ==');
-      doc.querySelectorAll('script').forEach((s, i) => {
-        if (s.src) { out.push(`[外部] ${s.src}`); return; }
-        const c = s.textContent;
-        if (!/submit|start_at|end_at|break|next_day|work_form|approved/i.test(c)) return;
-        out.push(`--- script ${i}（${c.length}文字）---`, c.slice(0, 3000));
-      });
-    } catch (e) {
-      out.push('失敗：' + e.message);
-    }
-    btn.disabled = false; btn.textContent = '修正画面を調査';
-    show(out.join('\n'));
+  // ---- 画面右下の操作欄 ----
+  const bar = document.createElement('div');
+  bar.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:2147483646;display:flex;gap:6px;flex-wrap:wrap;max-width:60vw';
+  const mk = (label, fn, warn) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = label;
+    b.style.cssText = `padding:7px 12px;border:1px solid ${warn ? '#e5484d' : '#94a3b8'};border-radius:6px;background:#fff;color:${warn ? '#b42318' : '#222'};font-size:13px;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.12)`;
+    b.onclick = async () => {
+      b.disabled = true; const t = b.textContent; b.textContent = '調べています…';
+      const out = [];
+      try { await fn(out); } catch (e) { out.push('失敗：' + e.message); }
+      b.disabled = false; b.textContent = t;
+      if (out.length) show(label, out.join('\n'));
+    };
+    bar.appendChild(b);
   };
+  document.body.appendChild(bar);
 
-  function show(text) {
+  const pickRow = (msg) => {
+    const rs = rows();
+    if (!rs.length) { alert('一覧の鉛筆アイコンが見つかりません'); return null; }
+    const no = (prompt(msg, '') || '').trim();
+    if (!no) return rs[0];
+    const hit = rs.find((tr) => empNo(tr) === no);
+    if (!hit) alert(`社員番号 ${no} の行が見つかりません`);
+    return hit || null;
+  };
+  async function getForm(tr) {
+    const res = await fetch(editUrl(tr), { credentials: 'include' });
+    const doc = parse(await res.text());
+    return { res, doc, form: doc.getElementById('work_form') || doc.querySelector('form[action*="/works/"]') };
+  }
+  function dumpForm(form, out, only) {
+    form.querySelectorAll('input, select, textarea').forEach((el) => {
+      if (only && !only.test(el.name || '')) return;
+      const a = [el.tagName.toLowerCase(), el.type ? `type=${el.type}` : '', el.name ? `name=${el.name}` : '', el.id ? `id=${el.id}` : ''];
+      if (el.tagName === 'SELECT') a.push(`選択=${el.value}（${txt(el.selectedOptions[0])}）`);
+      else if (el.type === 'checkbox' || el.type === 'radio') a.push(`value=${el.value}`, el.checked ? 'checked' : '未チェック');
+      else if (el.name !== 'authenticity_token') a.push(`value=${JSON.stringify(el.value)}`);
+      if (el.disabled) a.push('disabled');
+      out.push(a.filter(Boolean).join('  '));
+    });
+    const btns = [...form.querySelectorAll('input[type=submit], button')].map((b) => `${b.name || ''}:${b.value || txt(b)}`);
+    out.push('ボタン：' + [...new Set(btns)].join(' / '));
+  }
+
+  // 1) 1人分の修正画面（前の版と同じ）
+  mk('画面', async (out) => {
+    const tr = pickRow('調べる人の社員番号（空なら一覧の最初の人）'); if (!tr) return;
+    const { res, form } = await getForm(tr);
+    out.push(`社員番号 ${empNo(tr)}　HTTP ${res.status}`, '');
+    if (!form) { out.push('修正フォームが見つかりません'); return; }
+    dumpForm(form, out);
+  });
+
+  // 2) 勤務区分を変えたときにHRMOSが裏で返す内容（読み取りのみ）
+  mk('区分変更', async (out) => {
+    const tr = pickRow('調べる人の社員番号（空なら一覧の最初の人）'); if (!tr) return;
+    const { form } = await getForm(tr);
+    const sel = form && form.querySelector('#work_segment_id');
+    if (!sel) { out.push('勤務区分の選択欄が見つかりません'); return; }
+    const id = workId(tr);
+    for (const o of [...sel.options].filter((x) => x.value)) {
+      const res = await fetch(`/works/default_segment?id=${id}&sid=${o.value}`, {
+        credentials: 'include',
+        headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'text/javascript, application/javascript, */*; q=0.01' },
+      });
+      const t = await res.text();
+      out.push(`== ${o.value}:${txt(o)}　HTTP ${res.status}　${t.length}文字 ==`, t.slice(0, 2500), '');
+    }
+  });
+
+  // 3) 夜勤（日またぎ）の人の「翌日」まわり（読み取りのみ）
+  mk('夜勤', async (out) => {
+    const tr = rows().find((r) => {
+      const s = toMin(cell(r, 'cellTime01', 'item01') || cell(r, 'cellTime01', 'item02'));
+      const e = toMin(cell(r, 'cellTime02', 'item01') || cell(r, 'cellTime02', 'item02'));
+      return s !== null && e !== null && e <= s;
+    });
+    if (!tr) { out.push('この日の一覧に、日をまたぐ人が見つかりませんでした。夜勤のいる日に開いて押してください。'); return; }
+    const { form } = await getForm(tr);
+    out.push(`社員番号 ${empNo(tr)}`, '');
+    if (!form) { out.push('修正フォームが見つかりません'); return; }
+    dumpForm(form, out, /next_day|_at_str|segment|status/);
+  });
+
+  // 4) 申請待ちの人の画面（読み取りのみ）
+  mk('申請待ち', async (out) => {
+    const tr = rows().find((r) => /申請待ち/.test(txt(r.querySelector('td.cellBtn'))) && !r.querySelector('td.cellBtn a.btnApproval'));
+    if (!tr) { out.push('この日の一覧に、申請待ちの人が見つかりませんでした。'); return; }
+    const { form } = await getForm(tr);
+    out.push(`社員番号 ${empNo(tr)}`, '');
+    if (!form) { out.push('修正フォームが見つかりません'); return; }
+    dumpForm(form, out, /status|manager|segment|approvals|_at_str/);
+  });
+
+  // 5) テスト送信：休憩2を「終わりが始まりより前」にして1回送る（HRMOSが断るはずの値）
+  mk('テスト送信', async (out) => {
+    const tr = pickRow('テスト送信する人の社員番号（空なら一覧の最初の人）'); if (!tr) return;
+    const { form } = await getForm(tr);
+    if (!form) { out.push('修正フォームが見つかりません'); return; }
+    const s2 = form.querySelector('[name="work[break_2_start_at_str]"]'), e2 = form.querySelector('[name="work[break_2_end_at_str]"]');
+    if (!s2 || !e2) { out.push('休憩2の欄が見つかりません'); return; }
+    if (s2.value || e2.value) { out.push(`この人は休憩2に値が入っているため、テスト送信をやめました（${s2.value}〜${e2.value}）。休憩2が空の人で試してください。`); return; }
+    if (!confirm(`社員番号 ${empNo(tr)} に、休憩2「13:00〜12:00」（終わりが始まりより前）を送ります。\nHRMOSが断るはずの値ですが、もし保存された場合は、修正画面で休憩2を空に戻してください。\n送りますか？`)) return;
+    const fd = new FormData(form);
+    fd.set('work[break_2_start_at_str]', '13:00');
+    fd.set('work[break_2_end_at_str]', '12:00');
+    const sub = form.querySelector('#submit_button');
+    if (sub) fd.append(sub.name, sub.value);
+    const res = await fetch(new URL(form.getAttribute('action'), location.origin), { method: 'POST', body: fd, credentials: 'include' });
+    const html = await res.text();
+    const doc = parse(html);
+    out.push(`社員番号 ${empNo(tr)}`, `HTTP ${res.status}　リダイレクト ${res.redirected ? 'あり' : 'なし'}　最終URL ${res.url}`);
+    out.push(`返ってきた画面に修正フォーム：${doc.getElementById('work_form') ? 'あり' : 'なし'}`, '');
+    out.push('== エラーらしき場所 ==');
+    doc.querySelectorAll('#error_explanation, .errorExplanation, .alert, .flash, #flash, .notice, [class*="error"], [class*="alert"], [class*="message"], .field_with_errors').forEach((e) => {
+      out.push(`${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}.${[...e.classList].join('.')}  「${txt(e).slice(0, 200)}」`);
+    });
+    out.push('', '== エラーらしき文言 ==');
+    [...doc.body.querySelectorAll('*')].filter((e) => !e.children.length && /(してください|できません|エラー|不正|必須|範囲|重複|超え|入力|正しく|より前|より後)/.test(e.textContent || '') && !e.closest('script,style,option,select')).slice(0, 15)
+      .forEach((e) => out.push(`${e.tagName.toLowerCase()}.${[...e.classList].join('.')}  「${txt(e).slice(0, 200)}」`));
+    // 保存されたかの確認
+    const after = await getForm(tr);
+    const a2 = after.form && after.form.querySelector('[name="work[break_2_start_at_str]"]');
+    const b2 = after.form && after.form.querySelector('[name="work[break_2_end_at_str]"]');
+    out.push('', `送ったあとの休憩2：「${a2 ? a2.value : '?'}〜${b2 ? b2.value : '?'}」　${a2 && a2.value ? '※保存されています。修正画面で休憩2を空に戻してください' : '保存されていません（想定どおり）'}`);
+  }, true);
+
+  function show(title, text) {
     document.getElementById('hba-probe')?.remove();
     const box = document.createElement('div');
     box.id = 'hba-probe';
     box.style.cssText = 'position:fixed;inset:40px;z-index:2147483647;background:#fff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.2);display:flex;flex-direction:column;padding:12px;gap:8px';
-    box.innerHTML = '<div style="display:flex;gap:8px;align-items:center"><b style="flex:1">修正画面の調査結果（HRMOSには何も送っていません）</b><button type="button" class="cp">コピー</button><button type="button" class="x">閉じる</button></div><textarea style="flex:1;width:100%;font:12px monospace;white-space:pre" readonly></textarea>';
+    box.innerHTML = '<div style="display:flex;gap:8px;align-items:center"><b style="flex:1"></b><button type="button" class="cp">コピー</button><button type="button" class="x">閉じる</button></div><textarea style="flex:1;width:100%;font:12px monospace;white-space:pre" readonly></textarea>';
+    box.querySelector('b').textContent = `調査結果：${title}`;
     box.querySelector('textarea').value = text;
     box.querySelector('.cp').onclick = async () => { try { await navigator.clipboard.writeText(text); box.querySelector('.cp').textContent = 'コピーしました'; } catch (e) { box.querySelector('textarea').select(); document.execCommand('copy'); } };
     box.querySelector('.x').onclick = () => box.remove();
