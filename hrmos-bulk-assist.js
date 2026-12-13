@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.19.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.20.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -50,7 +50,7 @@
   };
 
   const pageDate = (location.pathname.match(/bulk_approvals\/(\d{4}-\d{2}-\d{2})/) || [])[1] || window.__HBA_PAGE_DATE || null;
-  const isTodayPage = (() => {
+  let isTodayPage = (() => {
     if (!pageDate) return false;
     const d = new Date();
     return pageDate === `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -190,6 +190,10 @@
     const seen = new Set();
     const rows = [...readRows(document, true, curPage()), ...OTHER_ROWS].filter((r) => (seen.has(r.workId) ? false : seen.add(r.workId)));
     if (pageDate) learnFrom(rows, pageDate);
+    return enrich(rows);
+  };
+  // 手順①〜⑤の判定（ほかの日の行にも使う）
+  const enrich = (rows) => {
     rows.forEach((r) => {
       const pr = r.tab === 'done' ? null : proposeStart(r);
       r.startProp = pr;
@@ -305,7 +309,27 @@
     if (page) u.searchParams.set('page', String(page));
     return u.toString();
   };
-  const countRows = (rows) => ({ n: rows.filter((r) => !r.approved).length, wait: rows.filter((r) => !r.approved && !r.canApprove).length });
+  // 日ごとの数：帯と同じ①〜⑤・承認済と、未承認（承認していない人）
+  const countRows = (rows, live = false) => {
+    const nd = (r) => !live || rowState[r.workId] !== 'done';
+    const ap = (r) => r.approved || (live && approvedNow.has(r.workId));
+    return {
+      off: rows.filter((r) => r.noShow && nd(r)).length,
+      start: rows.filter((r) => r.needStart && nd(r)).length,
+      brk: rows.filter((r) => r.brk && nd(r)).length,
+      end: rows.filter((r) => r.endFix && nd(r)).length,
+      ok: rows.filter((r) => r.ready && nd(r)).length,
+      done: rows.filter(ap).length,
+      n: rows.filter((r) => !ap(r)).length,
+      wait: rows.filter((r) => !ap(r) && !r.canApprove).length,
+    };
+  };
+  // ほかの日の表を読むときは、その日が当日かどうかで判定を切り替える
+  const readDay = (doc, ds) => {
+    const keep = isTodayPage;
+    isTodayPage = ds === ymd(new Date());
+    try { return enrich(readRows(doc, false)); } finally { isTodayPage = keep; }
+  };
   let pendScanning = false;
   async function scanPend() {
     if (pendScanning || !pageDate) return;
@@ -319,19 +343,19 @@
         const ds = ymd(d);
         setStatus(`未承認を確認中 ${ds.slice(5).replace('-', '/')}（${i + 1}/${S.pendDays + 1}日）`);
         let rows;
-        if (ds === pageDate) rows = ROWS;
+        if (ds === pageDate) rows = null;
         else {
           const doc = new DOMParser().parseFromString(await (await fetch(dayUrl(ds), { credentials: 'include' })).text(), 'text/html');
-          rows = readRows(doc, false);
+          rows = readDay(doc, ds);
           const pc = pageCount(doc);
           for (let p = 2; p <= pc; p++) {
             await sleep(300);
             const d2 = new DOMParser().parseFromString(await (await fetch(dayUrl(ds, p), { credentials: 'include' })).text(), 'text/html');
-            rows = rows.concat(readRows(d2, false));
+            rows = rows.concat(readDay(d2, ds));
           }
           await sleep(300);
         }
-        days[ds] = countRows(rows);
+        days[ds] = rows ? countRows(rows) : countRows(ROWS, true);
         PEND = { at: Date.now(), days: Object.assign({}, PEND.days, days) }; savePend(); drawDays();
       }
       // 範囲外になった古い日は消す
@@ -344,8 +368,7 @@
   // 今開いている日は表の内容で数え直す
   function syncPendToday() {
     if (!pageDate || !PEND.days || !(pageDate in PEND.days)) return;
-    const c = countRows(ROWS.map((r) => Object.assign({}, r, { approved: r.approved || approvedNow.has(r.workId) })));
-    PEND.days[pageDate] = c; savePend();
+    PEND.days[pageDate] = countRows(ROWS, true); savePend();
   }
   const pendDayCount = () => Object.values(PEND.days || {}).filter((c) => c.n > 0).length;
   const WD = ['日', '月', '火', '水', '木', '金', '土'];
@@ -502,9 +525,13 @@
   #hba-body .sm-tbl th:not(:first-child),#hba-body .sm-tbl td:not(:first-child){text-align:center;width:110px}
   #hba-body .sm-tbl tbody tr{cursor:pointer}
   #hba-body .sm-tbl tbody tr:hover td{background:#f3f6fb}
-  #hba-body .sm-tbl tr.zero td{color:#aaa}
-  #hba-body .sm-tbl tr.ng td:last-child b{display:inline-block;min-width:26px;padding:0 8px;border-radius:11px;background:#dc2626;color:#fff}
-  #hba-body .sm-tbl tr.td.ng td:last-child b{background:#eef0f3;color:#555}
+  #hba-body .sm-tbl th:not(:first-child),#hba-body .sm-tbl td:not(:first-child){width:84px}
+  #hba-body .sm-tbl th.s-off{color:#5b3fa6}#hba-body .sm-tbl th.s-start{color:#1d4ed8}#hba-body .sm-tbl th.s-brk{color:#0f766e}
+  #hba-body .sm-tbl th.s-end{color:#b45309}#hba-body .sm-tbl th.s-ok{color:#067647}#hba-body .sm-tbl th.s-done{color:#3f5f56}#hba-body .sm-tbl th.s-n{color:#222;font-weight:bold}
+  #hba-body .sm-tbl b.hot{display:inline-block;min-width:24px;padding:0 7px;border-radius:11px;background:#dc2626;color:#fff;font-weight:bold}
+  #hba-body .sm-tbl .z{color:#bbb}
+  #hba-body .sm-tbl tr.zero td:first-child{color:#aaa}
+  #hba-body .sm-tbl tr.td b.hot{background:#eef0f3;color:#555}
   #hba-body .sm-tbl tr.cur td{background:#eaf2ff}
   #hba-body .sm-tag{margin-left:6px;padding:0 6px;border-radius:3px;background:#eef0f3;color:#555;font-size:11px}
   #hba-body table{border-collapse:collapse;width:100%}
@@ -671,6 +698,7 @@
     return '';
   };
   // サマリ：過去の処理漏れ（承認していない人）を日ごとに数える。日付を押すとその日に移る。当日以外が0件になれば完了
+  const SM_COLS = [['off', '① 休み', 's-off'], ['start', '② 出勤', 's-start'], ['brk', '③ 休憩', 's-brk'], ['end', '④ 退勤', 's-end'], ['ok', '⑤ 承認', 's-ok'], ['done', '承認済', 's-done'], ['n', '未承認', 's-n']];
   function renderPanel() {
     syncPendToday();
     const today = ymd(new Date());
@@ -682,17 +710,22 @@
     $('#hba-foot').style.display = 'none';
     body.innerHTML = `
       <div class="sm-top">
-        <div class="sm-left ${PEND.at ? (left ? 'ng' : 'ok') : ''}"><span>当日以外の処理漏れ</span><b>${PEND.at ? left : '-'}</b><span>件</span></div>
+        <div class="sm-left ${PEND.at ? (left ? 'ng' : 'ok') : ''}"><span>当日以外の未承認</span><b>${PEND.at ? left : '-'}</b><span>件</span></div>
         <span class="sm-at">${pendScanning ? esc(statusText) : atTxt}</span>
         <button type="button" class="sm-re" ${pendScanning ? 'disabled' : ''}>${pendScanning ? '確認中' : '再確認'}</button>
       </div>
       ${pendAsk && !pendScanning ? `<div class="sm-ask">過去${S.pendDays}日分を1日ずつ読み込みます。HRMOSが重いと数分かかります。<span><button type="button" class="p sm-go">実行</button><button type="button" class="sm-no">やめる</button></span></div>` : ''}
-      ${list.length ? `<table class="sm-tbl"><thead><tr><th>日付</th><th>承認待ち</th><th>申請待ち</th><th>合計</th></tr></thead><tbody>
+      ${list.length ? `<table class="sm-tbl"><thead><tr><th>日付</th>${SM_COLS.map(([, l, c]) => `<th class="${c}">${l}</th>`).join('')}</tr></thead><tbody>
         ${list.map(([ds, c]) => {
           const d = new Date(ds + 'T00:00:00');
           const cls = [ds === pageDate ? 'cur' : '', c.n ? 'ng' : 'zero', ds === today ? 'td' : ''].join(' ');
+          const cell = (k) => {
+            const v = c[k];
+            if (v === undefined) return '<td>-</td>';
+            return `<td>${v && k !== 'done' ? `<b class="hot">${v}</b>` : `<span class="${v ? '' : 'z'}">${v}</span>`}</td>`;
+          };
           return `<tr class="${cls}" data-href="${esc(dayUrl(ds))}"><td>${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）${ds === today ? '<span class="sm-tag">当日</span>' : ''}</td>
-            <td>${c.n - c.wait}</td><td>${c.wait}</td><td><b>${c.n}</b></td></tr>`;
+            ${SM_COLS.map(([k]) => cell(k)).join('')}</tr>`;
         }).join('')}</tbody></table>` : ''}`;
     body.querySelector('.sm-re').onclick = () => { pendAsk = true; renderPanel(); };
     const go = body.querySelector('.sm-go'), no = body.querySelector('.sm-no');
