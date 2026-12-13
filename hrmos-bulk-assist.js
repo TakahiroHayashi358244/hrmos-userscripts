@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.28.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.29.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.28.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.29.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -62,6 +62,7 @@
   })();
 
   /* ================= 表の読み取り ================= */
+  const tm = (td, k) => txt(td?.querySelector(k)).replace(/^翌\s*/, '');
   function readRows(root = document, live = true, page = 1) {
     const table = root.getElementById('editGraphTable');
     if (!table) return [];
@@ -85,8 +86,10 @@
         name: txt(nameTd.querySelector('a')),
         kubunActual: txt(kub?.querySelector('.item01')),
         kubunPlan: txt(kub?.querySelector('.item02')),
-        startReg: txt(st?.querySelector('.item01')), startPunch: txt(st?.querySelector('.item02')),
-        endReg: txt(en?.querySelector('.item01')), endPunch: txt(en?.querySelector('.item02')),
+        // 日またぎの時刻は「翌 06:35」と出るので、「翌」を外して時刻だけにし、翌日かどうかは別に持つ
+        startReg: tm(st, '.item01'), startPunch: tm(st, '.item02'),
+        endReg: tm(en, '.item01'), endPunch: tm(en, '.item02'),
+        endNext: /翌/.test(txt(en?.querySelector('.item01')) || txt(en?.querySelector('.item02'))),
         rest: restIdx >= 0 ? txt(tr.children[restIdx]) : '',
         memo: txt(tr.querySelector('td.cellMemo')),
         approveBtn: live ? (btnTd?.querySelector('a.btnApproval') || null) : null,
@@ -839,7 +842,7 @@
     });
   }
 
-  const OFF_KINDS = ['公休', '有休', '欠勤'];
+  const OFF_KINDS = ['公休', '有休'];
   const offVal = (r) => (edits[r.workId] && edits[r.workId].kubun) || S.offDefault || '公休';
   function renderOff(view, body) {
     body.innerHTML = `<table><thead><tr>
@@ -986,6 +989,12 @@
         if (!opt) throw new Error(`勤務区分「${e.kubun}」が選択肢にありません`);
         fd.set('work[segment_id]', opt.value);
         changes.push(`区分 ${curKubun}→${e.kubun}`);
+        // HRMOSの画面で区分を休みに変えたときと同じく、時刻・休憩を空にして「休日」の印を付ける
+        if (/休/.test(e.kubun)) {
+          ['work[start_at_str]', 'work[end_at_str]', 'work[break_1_start_at_str]', 'work[break_1_end_at_str]', 'work[break_2_start_at_str]', 'work[break_2_end_at_str]'].forEach((n) => { if (fd.has(n)) fd.set(n, ''); });
+          ['start', 'end', 'break_1_start', 'break_1_end', 'break_2_start', 'break_2_end'].forEach((k) => { fd.delete(`next_day_${k}`); if (fd.has(`work[next_day_${k}]`)) fd.set(`work[next_day_${k}]`, ''); });
+          if (fd.has('holiday')) fd.set('holiday', 'true');
+        } else if (fd.has('holiday')) fd.set('holiday', 'false');
       }
       const curStart = form.querySelector('#work_start_at_str')?.value || '';
       const curEnd = form.querySelector('#work_end_at_str')?.value || '';
@@ -1003,7 +1012,9 @@
       }
       const s = e.start || curStart, en = e.end || curEnd;
       if (isTime(s) && isTime(en) && toMin(en) <= toMin(s) && !form.querySelector('#next_day_end')?.checked) {
-        throw new Error('退勤が出勤より前です（日またぎは手動で修正してください）');
+        // 打刻が「翌」の退勤なら、退勤に「翌日」を付けて送る（HRMOSの画面で翌日にチェックしたのと同じ）
+        if (e.end && r.endNext) { fd.set('next_day_end', '1'); fd.set('work[next_day_end]', '1'); changes.push('退勤 翌日'); }
+        else throw new Error('退勤が出勤より前です（日またぎは修正画面で直してください）');
       }
 
       const btn = form.querySelector(approve ? '#approved_button' : '#submit_button');
@@ -1494,7 +1505,10 @@
     }
     if (r.ready) return `<span class="hba-grid">${err}${item('<span class="tg s-ok">⑤ 承認できます</span>')}</span><span class="hba-act">${ckBox(r)}<button type="button" class="p hsa">承認</button></span>`;
     if (r.working) return `<span class="tg n">勤務中</span>`;
-    if (!r.canApprove) return `<span class="tg n">申請待ち</span>`;
+    // 申請待ち：当日以外は、修正画面の［承認する］と同じ方法で承認できる
+    if (!r.canApprove) return !isTodayPage && r.editUrl
+      ? `<span class="hba-grid">${err}${item('<span class="tg n">申請待ち</span>')}</span><span class="hba-act"><button type="button" class="p hwa">承認</button></span>`
+      : `<span class="tg n">申請待ち</span>`;
     return err;
   }
 
@@ -1555,7 +1569,7 @@
       // 送信中・送信待ちの間も、文字はそのままでグレーにして残す
       const qa = queuedIds.has(r.workId) ? queuedIds.get(r.workId) : busyIds.has(r.workId) ? busyIds.get(r.workId) : null;
       if (qa !== null) {
-        box.querySelectorAll(qa ? '.hsa' : '.hsave, .hstsave').forEach((b) => { b.classList.add('hq'); b.disabled = true; });
+        box.querySelectorAll(qa ? '.hsa, .hwa' : '.hsave, .hstsave').forEach((b) => { b.classList.add('hq'); b.disabled = true; });
       }
       // 説明文は画面に出さず、直前の項目にマウスを乗せたときの表示に回す
       box.querySelectorAll('.why').forEach((w) => {
@@ -1600,6 +1614,7 @@
       box.querySelectorAll('.hstsave').forEach((b) => (b.onclick = () => one(stepJob(r, 'start', false), '出勤時刻の保存', '.hps')));
       if (q('.hsa')) q('.hsa').onclick = () => one(r.ready && !hasPending(pendingEdit(r)) ? { r, approve: true, run: () => putApprove(r) } : stepJob(r, null, true), r.ready && !hasPending(pendingEdit(r)) ? '承認' : '保存・承認');
       if (q('.happ')) q('.happ').onclick = () => one({ r, approve: true, run: () => clickApprove(r) }, '承認');
+      if (q('.hwa')) q('.hwa').onclick = () => one({ r, edit: true, approve: true, e: {}, run: () => submitEdit(r, {}, true) }, '承認');
     });
   }
   // 修正画面の入力欄を、一覧の上のポップアップに再現して登録・承認する
@@ -1655,7 +1670,7 @@
         ${f('work[comment]') ? `<span class="pl">コメント</span><span class="pc" style="grid-column:span 2"><textarea class="pcm">${esc(f('work[comment]').value)}</textarea></span>` : ''}
       </div>
       <p class="er" hidden></p>
-      <div class="pb"><button type="button" class="pbtn back">戻る</button><button type="button" class="pbtn p reg">登録する</button><button type="button" class="pbtn dk rev">差し戻す</button><button type="button" class="pbtn p app">承認する</button></div>`;
+      <div class="pb"><button type="button" class="pbtn back">戻る</button>${form.querySelector('#submit_button') ? '<button type="button" class="pbtn p reg">登録する</button>' : ''}${form.querySelector('#reverted_button') ? '<button type="button" class="pbtn dk rev">差し戻す</button>' : ''}${form.querySelector('#approved_button') ? '<button type="button" class="pbtn p app">承認する</button>' : ''}</div>`;
     bd.querySelectorAll('input.pt').forEach((i) => {
       i.addEventListener('change', () => { i.value = fixTime(i.value); });
       i.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') ev.preventDefault(); });
@@ -1695,6 +1710,12 @@
         if (h) fd.set(`work[${n}]`, c.checked ? onVal : '0'); // チェックなしは HRMOS と同じく 0
       });
       if (bd.querySelector('.pcm')) fd.set('work[comment]', bd.querySelector('.pcm').value);
+      // 「休日」の印：休みの区分なら true（時刻の「翌日」は空）、それ以外は false
+      if (seg && fd.has('holiday')) {
+        const hol = /休/.test(txt(bd.querySelector('.ps2').selectedOptions[0]));
+        fd.set('holiday', hol ? 'true' : 'false');
+        if (hol) ['start', 'end', 'break_1_start', 'break_1_end', 'break_2_start', 'break_2_end'].forEach((k) => { fd.delete(`next_day_${k}`); if (fd.has(`work[next_day_${k}]`)) fd.set(`work[next_day_${k}]`, ''); });
+      }
       const BTN = { add: ['#submit_button', '登録する'], reverted: ['#reverted_button', '差し戻す'], approved: ['#approved_button', '承認する'] }[mode];
       const btn = form.querySelector(BTN[0]);
       if (!btn) { er.textContent = `「${BTN[1]}」ボタンがありません`; er.hidden = false; return; }
@@ -1731,9 +1752,18 @@
       else { const sp = document.getElementById(`work_${r.workId}`); if (sp) sp.innerHTML = '<span>差し戻し</span>'; }
       close(); render();
     };
-    bd.querySelector('.reg').onclick = () => submit('add');
-    bd.querySelector('.rev').onclick = () => submit('reverted');
-    bd.querySelector('.app').onclick = () => submit('approved');
+    const on = (c, fn) => { const b = bd.querySelector(c); if (b) b.onclick = fn; };
+    on('.reg', () => submit('add'));
+    on('.rev', () => submit('reverted'));
+    on('.app', () => submit('approved'));
+    // 勤務区分を休みに変えたら、HRMOSの画面と同じく時刻・休憩を空にする
+    const segSel = bd.querySelector('.ps2');
+    const isHolidayOpt = () => segSel && /休/.test(txt(segSel.selectedOptions[0]));
+    if (segSel) segSel.addEventListener('change', () => {
+      if (!isHolidayOpt()) return;
+      bd.querySelectorAll('input.pt').forEach((i) => (i.value = ''));
+      bd.querySelectorAll('input[data-c]').forEach((c) => (c.checked = false));
+    });
     bd.querySelector('.back').onclick = close;
   }
   const renderOne = (r) => renderInline1(r);
@@ -1796,6 +1826,7 @@
   // 日またぎ（退勤が出勤より前の時刻）、または17時以降に始業する人を夜勤とみなす
   const isNight = (r) => {
     const s = r.startReg || r.startPunch, e = r.endReg || r.endPunch;
+    if (r.endNext) return true;
     if (isTime(s) && isTime(e) && toMin(e) <= toMin(s)) return true;
     return isTime(s) && toMin(s) >= 17 * 60;
   };
