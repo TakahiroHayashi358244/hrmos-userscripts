@@ -1,10 +1,10 @@
-// HRMOS勤怠 一括アシスト 本体 v5.24.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.24.1（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.24.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.24.1'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -729,7 +729,6 @@
       <div class="sm-top">
         <div class="sm-left ${PEND.at ? (left ? 'ng' : 'ok') : ''}"><span>当日以外の未承認</span><b>${PEND.at ? left : '-'}</b><span>件</span></div>
         <span class="sm-at">${pendScanning ? esc(statusText) : atTxt}</span>
-        <button type="button" class="sm-re" ${pendScanning ? 'disabled' : ''}>${pendScanning ? '確認中' : '再確認'}</button>
       </div>
       ${pendAsk && !pendScanning ? `<div class="sm-ask">過去${S.pendDays}日分を1日ずつ読み込みます。HRMOSが重いと数分かかります。<span><button type="button" class="p sm-go">実行</button><button type="button" class="sm-no">やめる</button></span></div>` : ''}
       ${list.length ? `<table class="sm-tbl"><thead><tr><th>日付</th>${SM_COLS.map(([, l, c]) => `<th class="${c}">${l}</th>`).join('')}</tr></thead><tbody>
@@ -744,7 +743,6 @@
           return `<tr class="${cls}" data-href="${esc(dayUrl(ds))}"><td>${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）${ds === today ? '<span class="sm-tag">当日</span>' : ''}</td>
             ${SM_COLS.map(([k]) => cell(k)).join('')}</tr>`;
         }).join('')}</tbody></table>` : ''}`;
-    body.querySelector('.sm-re').onclick = () => { pendAsk = true; renderPanel(); };
     const go = body.querySelector('.sm-go'), no = body.querySelector('.sm-no');
     if (go) go.onclick = () => { pendAsk = false; scanPend(); };
     if (no) no.onclick = () => { pendAsk = false; renderPanel(); };
