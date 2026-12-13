@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.33.5（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.33.6（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.33.5'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.33.6'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1630,16 +1630,11 @@
     box.querySelector('.hsall').textContent = allOn ? '選択を外す' : '全て選択';
     box.querySelector('.hsall').onclick = () => { vis.forEach((r) => (allOn ? checked.delete(r.workId) : checked.add(r.workId))); render(); };
     const ap = box.querySelector('.hsapp');
-    if (rowFilter === 'hb-start') {
-      // ② 出勤：出勤時刻を直して一時保存する（承認はしない）
-      const tg = ROWS.filter((r) => inView(r) && checked.has(r.workId) && r.needStart && rowState[r.workId] !== 'done');
-      ap.textContent = tg.length ? `選択を登録（${tg.length}）` : '選択を登録';
-      ap.disabled = !tg.length || running;
-      ap.onclick = () => runJobs(tg.map((r) => stepJob(r, 'start', false)).filter(Boolean), '出勤時刻の保存');
-      return;
-    }
-    const n = ROWS.filter((r) => inView(r) && checked.has(r.workId) && isSelectable(r)).length;
-    ap.textContent = n ? `選択を承認（${n}）` : '選択を承認';
+    // ほかの手順と同じ：退勤済みの人は登録して承認、まだ退勤していない人は出勤時刻などを登録だけ
+    const tg = ROWS.filter((r) => inView(r) && checked.has(r.workId) && isSelectable(r));
+    const n = tg.length;
+    const lbl = n && tg.every((r) => startOnlyReg(r)) ? '選択を登録' : '選択を承認';
+    ap.textContent = n ? `${lbl}（${n}）` : lbl;
     ap.disabled = !n || running;
     ap.onclick = () => approveSelected();
   }
