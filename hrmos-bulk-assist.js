@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.34.7（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.35.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.34.7'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.35.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1551,7 +1551,7 @@
     const ag = again[r.workId] || {};
     // 退勤済みの人・最初からチェックを付けた人は、項目ごとの［登録］を出さない（右側のボタンでまとめて行う）
     // 直す所が1つだけなら右側のボタンと同じ動きになるので出さない
-    const noReg = finished(r) || preSel.has(r.workId) || r.noShow || fixCount(r) <= 1;
+    const noReg = !startOnlyReg(r) && (finished(r) || preSel.has(r.workId) || r.noShow || fixCount(r) <= 1);
     const regBtn = (h) => (noReg ? '' : h);
     const doneLine = (cls, label, val, step) => item(`<span class="tg ${cls}">${label}</span>`, `<span class="tg g">${esc(val)} 登録済</span>`, `<button type="button" class="hfix" data-step="${step}">修正</button>`);
     if (dn.off && !ag.off) rows.push(doneLine('s-off', '① 休み', dn.off, 'off'));
@@ -1604,8 +1604,9 @@
       const canGo = !fixBusy[r.workId] && (pending || r.ready || (isSelectable(r) && !blockReason(r)));
       const waitGo = !fixBusy[r.workId] && !r.canApprove && !isTodayPage && r.editUrl && !blockReason(r) && !r.needStart && !r.noShow;
       // 出勤時刻を変えるときは登録だけ（承認はしない）
-      const goLbl = startOnlyReg(r) ? '登録' : '承認';
-      const act = `${isSelectable(r) ? ckBox(r) : ''}${canGo && r.canApprove ? `<button type="button" class="p hsa">${goLbl}</button>` : waitGo ? '<button type="button" class="p hwa">承認</button>' : canGo ? `<button type="button" class="p hsa">${goLbl}</button>` : ''}`;
+      // 登録だけの人は、左の［登録］で行う。右側にはチェックだけ出す
+      const regOnly = startOnlyReg(r);
+      const act = `${isSelectable(r) ? ckBox(r) : ''}${regOnly ? '' : canGo && r.canApprove ? '<button type="button" class="p hsa">承認</button>' : waitGo ? '<button type="button" class="p hwa">承認</button>' : canGo ? '<button type="button" class="p hsa">承認</button>' : ''}`;
       return `<span class="hba-grid">${err}${rows.join('')}</span>${act ? `<span class="hba-act">${act}</span>` : ''}`;
     }
     if (r.ready) return `<span class="hba-grid">${err}${item('<span class="tg s-ok">⑤ 承認できます</span>')}</span><span class="hba-act">${ckBox(r)}<button type="button" class="p hsa">承認</button></span>`;
@@ -1640,7 +1641,7 @@
     if (!box) {
       box = document.createElement('div');
       box.className = 'hba-head';
-      box.innerHTML = '<button type="button" class="hsall">全て選択</button><button type="button" class="p hsapp">選択を承認</button>';
+      box.innerHTML = '<button type="button" class="hsall">全て選択</button><button type="button" class="p hsreg">選択を登録</button><button type="button" class="p hsapp">選択を承認</button>';
       th.appendChild(box);
     }
     const vis = ROWS.filter((r) => r.live && r.tr && r.tr.style.display !== 'none' && isSelectable(r));
@@ -1650,21 +1651,29 @@
     const ap = box.querySelector('.hsapp');
     // 右端を、行の右側の［承認］ボタンの右端にそろえる
     requestAnimationFrame(() => {
-      const act = [...document.querySelectorAll('#editGraphTable .hba-act')].find((a) => a.offsetParent);
+      const acts = [...document.querySelectorAll('#editGraphTable .hba-act')].filter((a) => a.offsetParent);
+      const act = acts.find((a) => a.querySelector('button')) || acts[0];
       if (!act) return;
       const cur = parseFloat(box.style.marginRight) || 0;
       const d = box.getBoundingClientRect().right - act.getBoundingClientRect().right;
       if (Math.abs(d) > 0.5) box.style.marginRight = `${Math.max(0, cur + d)}px`;
     });
-    // ほかの手順と同じ：退勤済みの人は登録して承認、まだ退勤していない人は出勤時刻などを登録だけ
-    const tg = ROWS.filter((r) => inView(r) && checked.has(r.workId) && isSelectable(r));
-    const n = tg.length;
-    // 選んだ人（まだ選んでいなければ、選べる人）が全員「登録だけ」なら［選択を登録］
-    const pool = n ? tg : vis;
-    const lbl = pool.length && pool.every((r) => startOnlyReg(r)) ? '選択を登録' : '選択を承認';
-    ap.textContent = n ? `${lbl}（${n}）` : lbl;
-    ap.disabled = !n || running;
+    // 登録だけの人（まだ退勤していない人の出勤時刻など）は［選択を登録］、それ以外は［選択を承認］
+    if (!box.querySelector('.hsreg')) { const b0 = document.createElement('button'); b0.type = 'button'; b0.className = 'p hsreg'; ap.before(b0); }
+    const rg = box.querySelector('.hsreg');
+    const sel = ROWS.filter((r) => inView(r) && checked.has(r.workId) && isSelectable(r));
+    const nr = sel.filter((r) => startOnlyReg(r)).length;
+    const na = sel.length - nr;
+    rg.textContent = nr ? `選択を登録（${nr}）` : '選択を登録';
+    rg.disabled = !nr || running;
+    rg.onclick = () => registerSelected();
+    ap.textContent = na ? `選択を承認（${na}）` : '選択を承認';
+    ap.disabled = !na || running;
     ap.onclick = () => approveSelected();
+  }
+  function registerSelected() {
+    const jobs = ROWS.filter((r) => inView(r) && checked.has(r.workId) && isSelectable(r) && startOnlyReg(r)).map((r) => stepJob(r, null, false)).filter(Boolean);
+    runJobs(jobs, '選択を登録');
   }
   function approveSelected() {
     const jobs = [];
@@ -1672,8 +1681,8 @@
       const why = blockReason(r);
       if (why) { log(`保留：${r.empNo} ${r.name}（${why}）`); return; }
       const pe = pendingEdit(r);
-      // 出勤時刻を変える行は、まだ退勤していなければ登録だけ（承認しない）
-      if (hasPending(pe)) { const ap = !startOnlyReg(r); if (r.editUrl) jobs.push({ r, edit: true, approve: ap, e: pe, run: () => submitEdit(r, pe, ap) }); }
+      if (startOnlyReg(r)) return; // 登録だけの人は［選択を登録］で行う
+      if (hasPending(pe)) { const ap = true; if (r.editUrl) jobs.push({ r, edit: true, approve: ap, e: pe, run: () => submitEdit(r, pe, ap) }); }
       else if (r.ready) jobs.push({ r, approve: true, run: () => putApprove(r) });
       else if (isWaitApprovable(r)) jobs.push({ r, edit: true, approve: true, e: {}, run: () => submitEdit(r, {}, true) });
     });
