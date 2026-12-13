@@ -1,9 +1,10 @@
-// HRMOS勤怠 一括アシスト 本体 v5.21.2（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.21.3（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
 
   /* ================= 設定 ================= */
+  const HBA_VER = '5.21.3'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -567,7 +568,7 @@
   panel.id = 'hba-panel';
   panel.innerHTML = `
     <div class="hd">
-      <b>一括アシスト</b><span class="sub">${esc(pageDate || '')}</span>
+      <b>一括アシスト</b><span class="sub">v${HBA_VER}</span><span class="sub">${esc(pageDate || '')}</span>
       <span id="hba-mode" class="mode" title="クリックで切り替え"></span>
       <span id="hba-pages" class="sub"></span>
       <span style="flex:1"></span>
