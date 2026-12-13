@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.31.5（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.31.6（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.31.5'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.31.6'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1459,7 +1459,10 @@
 
   const ckBox = (r, text = '選択') => `<label class="hsel"><input type="checkbox" class="hck" ${checked.has(r.workId) ? 'checked' : ''}>${text}</label>`;
   // 「選択」を付けられる行：直す内容がある、または承認できる、まだ承認していない人
-  const isSelectable = (r) => !r.approved && rowState[r.workId] !== 'done' && (hasPending(pendingEdit(r)) || r.ready);
+  // 申請待ちでも、当日以外で直す所が残っていなければ、修正画面の［承認する］と同じ方法で承認できる
+  const isWaitApprovable = (r) => !r.approved && rowState[r.workId] !== 'done' && !r.canApprove && !isTodayPage && !!r.editUrl &&
+    !r.needStart && !r.noShow && !r.brk && !r.endFix && !(r.otherIssues || []).length && !r.working;
+  const isSelectable = (r) => !r.approved && rowState[r.workId] !== 'done' && (hasPending(pendingEdit(r)) || r.ready || isWaitApprovable(r));
   // 要確認・入力待ちが残っていて、このまま承認してはいけない行
   const blockReason = (r) => {
     if (r.brk && r.brk.check && !brkVal(r)) return '休憩が要確認';
@@ -1538,7 +1541,7 @@
     if (r.working) return `<span class="tg n">勤務中</span>`;
     // 申請待ち：当日以外は、修正画面の［承認する］と同じ方法で承認できる
     if (!r.canApprove) return !isTodayPage && r.editUrl
-      ? `<span class="hba-grid">${err}${item('<span class="tg n">申請待ち</span>')}</span><span class="hba-act"><button type="button" class="p hwa">承認</button></span>`
+      ? `<span class="hba-grid">${err}${item('<span class="tg n">申請待ち</span>')}</span><span class="hba-act">${isSelectable(r) ? ckBox(r) : ''}<button type="button" class="p hwa">承認</button></span>`
       : `<span class="tg n">申請待ち</span>`;
     return err;
   }
@@ -1582,6 +1585,7 @@
       const pe = pendingEdit(r);
       if (hasPending(pe)) { if (r.editUrl) jobs.push({ r, edit: true, approve: true, e: pe, run: () => submitEdit(r, pe, true) }); }
       else if (r.ready) jobs.push({ r, approve: true, run: () => putApprove(r) });
+      else if (isWaitApprovable(r)) jobs.push({ r, edit: true, approve: true, e: {}, run: () => submitEdit(r, {}, true) });
     });
     runJobs(jobs, '選択を承認');
   }
