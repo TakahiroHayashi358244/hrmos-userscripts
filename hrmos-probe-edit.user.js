@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HRMOS勤怠 修正画面の調査（読み取りのみ）
 // @namespace    https://gworker.jp/
-// @version      1.1.0
+// @version      1.1.1
 // @description  一括承認画面から修正画面の作りを調べて書き出す。「テスト送信」だけは、HRMOSが必ず断る値を1回送る
 // @match        https://p.ieyasu.co/*bulk_approvals*
 // @grant        none
@@ -100,6 +100,7 @@
   // 3) 夜勤（日またぎ）の人の「翌日」まわり（読み取りのみ）
   mk('夜勤', async (out) => {
     const tr = rows().find((r) => {
+      if (/翌/.test(txt(r.querySelector('td.cellTime02')))) return true; // 日またぎの退勤は「翌」付きで出る
       const s = toMin(cell(r, 'cellTime01', 'item01') || cell(r, 'cellTime01', 'item02'));
       const e = toMin(cell(r, 'cellTime02', 'item01') || cell(r, 'cellTime02', 'item02'));
       return s !== null && e !== null && e <= s;
