@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.33.3（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.33.4（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.33.3'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.33.4'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -767,6 +767,8 @@
   let ROWS = [];
   const checked = new Set();   // workId
   const chkStart = new Set();  // ② 出勤：「変更 ◯」にチェックした人
+  const preSel = new Set();    // 最初からチェックを付けた人（項目ごとの［登録］は出さない）
+  const fixCount = (r) => [r.noShow, r.needStart, r.brk, r.endFix].filter(Boolean).length;
   const edits = {};            // workId -> {kubun,start,end}（ユーザーが触った値）
   const itemDone = {};         // workId -> {off,start,brk,end}：登録済みの項目（行は閉じずに残す）
   const again = {};            // workId -> {off,start,brk,end}：［修正］で入力し直している項目
@@ -784,7 +786,8 @@
   function render() {
     ROWS = allRows();
     // 初回は対象になる行にチェックを付けておく
-    ROWS.filter((r) => (r.ready || (r.brk && r.brk.need) || (r.endFix && r.endFix.auto) || (r.noShow && !isTodayPage)) && !(r.workId in rowState) && !checked.has('_init_' + r.workId)).forEach((r) => { checked.add(r.workId); checked.add('_init_' + r.workId); });
+    // 直す所が2つ以上ある人はチェックしない（1人ずつ確認する）
+    ROWS.filter((r) => (r.ready || (r.brk && r.brk.need) || (r.endFix && r.endFix.auto) || (r.noShow && !isTodayPage)) && fixCount(r) <= 1 && !(r.workId in rowState) && !checked.has('_init_' + r.workId)).forEach((r) => { checked.add(r.workId); checked.add('_init_' + r.workId); preSel.add(r.workId); });
     renderInline();
     applyFilter();
     renderBar();
@@ -1542,12 +1545,15 @@
     const pending = !!(pe.kubun || pe.brk || pe.end); // 出勤だけなら「登録」、ほかの修正もあれば「承認」
     const dn = itemDone[r.workId] || {};
     const ag = again[r.workId] || {};
+    // 退勤済みの人・最初からチェックを付けた人は、項目ごとの［登録］を出さない（右側のボタンでまとめて行う）
+    const noReg = finished(r) || preSel.has(r.workId);
+    const regBtn = (h) => (noReg ? '' : h);
     const doneLine = (cls, label, val, step) => item(`<span class="tg ${cls}">${label}</span>`, `<span class="tg g">${esc(val)} 登録済</span>`, `<button type="button" class="hfix" data-step="${step}">修正</button>`);
     if (dn.off && !ag.off) rows.push(doneLine('s-off', '① 休み', dn.off, 'off'));
     if (r.noShow || ag.off) {
       rows.push(item('<span class="tg s-off need">① 休み 打刻なし</span>',
         `<select class="hkb">${OFF_KINDS.map((k) => `<option ${offVal(r) === k ? 'selected' : ''}>${k}</option>`).join('')}</select>${isTodayPage ? '<span class="why">当日：出勤前の可能性</span>' : ''}`,
-        '<button type="button" class="hsave" data-step="off">登録</button>'));
+        regBtn('<button type="button" class="hsave" data-step="off">登録</button>')));
     }
     if (dn.start && !ag.start) rows.push(doneLine('s-start', '② 出勤', dn.start, 'start'));
     if (r.needStart || ag.start) {
@@ -1555,7 +1561,7 @@
       const why = edits[r.workId] && edits[r.workId].start ? '手入力' : pr.why || '';
       rows.push(item(`<span class="tg s-start">② 出勤 ${esc(r.startReg || '空')} →</span>`,
         `<input class="t hps" value="${esc(startVal(r))}"><span class="why">${esc(why)}</span>`,
-        '<button type="button" class="hstsave">登録</button>'));
+        regBtn('<button type="button" class="hstsave">登録</button>')));
     }
     if (dn.brk && !ag.brk) rows.push(doneLine('s-brk', '③ 休憩', dn.brk, 'brk'));
     if (r.brk) {
@@ -1568,7 +1574,7 @@
           <option value="none" ${v === 'none' ? 'selected' : ''}>休憩なし</option>
           ${t[0] ? `<option value="full" ${v === 'full' ? 'selected' : ''}>1時間（${t[0]}〜${t[1]}）</option>` : ''}
           <option value="keep" ${v === 'keep' ? 'selected' : ''}>そのまま（確認済み）</option></select><span class="why">${esc(r.brk.why)}</span>`,
-          '<button type="button" class="hsave" data-step="brk">登録</button>'));
+          regBtn('<button type="button" class="hsave" data-step="brk">登録</button>')));
       } else {
         rows.push(item(`<span class="tg s-brk">③ 休憩 ${esc(r.rest || '0:00')} →</span>`,
           `<select class="hbk">
@@ -1576,14 +1582,14 @@
           <option value="keep" ${v === 'keep' ? 'selected' : ''}>そのまま（確認済み）</option>
           <option value="full" ${v === 'full' ? 'selected' : ''}>1時間${t[0] ? `（${r.brk.night ? '翌 ' : ''}${t[0]}〜${t[1]}）` : ''}</option>
           <option value="none" ${v === 'none' ? 'selected' : ''}>なし</option></select><span class="why">${esc(r.brk.why)}</span>`,
-          '<button type="button" class="hsave" data-step="brk">登録</button>'));
+          regBtn('<button type="button" class="hsave" data-step="brk">登録</button>')));
       }
     }
     if (dn.end && !ag.end) rows.push(doneLine('s-end', '④ 退勤', dn.end, 'end'));
     if (r.endFix || ag.end) {
       rows.push(item(`<span class="tg s-end ${r.endFix && !r.endFix.auto ? 'need' : ''}">④ 退勤</span>`,
         `<input class="t hpe" placeholder="--:--" value="${esc(endVal(r))}"><span class="why">${esc(r.endFix ? r.endFix.why : '修正')}</span>`,
-        '<button type="button" class="hsave" data-step="end">登録</button>'));
+        regBtn('<button type="button" class="hsave" data-step="end">登録</button>')));
     }
     if (fixBusy[r.workId]) rows.push(item('<span class="tg n">修正画面</span>', `<span class="tg n">${esc(fixBusy[r.workId].replace(/する$/, ''))}中</span>`));
     else if (dn.fix) rows.push(item('<span class="tg n">修正画面</span>', '<span class="tg g">登録済</span>', '<button type="button" class="hedit">修正</button>'));
