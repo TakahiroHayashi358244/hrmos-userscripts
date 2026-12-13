@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.34.2（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.34.3（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.34.2'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.34.3'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1516,7 +1516,7 @@
   .hba-in button.hq,.hba-in button.hq:disabled{background:#e5e7eb !important;color:#6b7280 !important;border-color:#d1d5db !important;cursor:default !important;opacity:1}
   .hba-in .tg.hopen{cursor:pointer;user-select:none}
   .hba-pen{position:absolute;left:0;bottom:calc(100% + 6px);display:flex;align-items:center;gap:4px;font-size:12px;font-weight:normal;color:#475569;white-space:nowrap;cursor:pointer;z-index:1}
-  .hba-pen input{margin:0}
+  .hba-pen input{-webkit-appearance:checkbox !important;appearance:auto !important;display:inline-block !important;position:static !important;opacity:1 !important;visibility:visible !important;width:16px !important;height:16px !important;margin:0 !important;clip:auto !important;pointer-events:auto !important}
   .hba-in .tg.hopen:hover{box-shadow:inset 0 0 0 1px currentColor;filter:brightness(.97)}
   `;
   document.head.appendChild(inStyle);
