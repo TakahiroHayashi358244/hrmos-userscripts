@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.31.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.31.7（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.31.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.31.7'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -17,8 +17,8 @@
     roundEndMin: 15,        // 退勤打刻の切り捨て単位(分)
     baseUnitMin: 30,        // 基準のない人：打刻をこの単位で切り上げて出勤時刻にする
     lateUnitMin: 15,        // 遅刻した人：打刻をこの単位で切り上げて出勤時刻にする
-    learnDays: 31,          // 「過去から学習」でさかのぼる日数
-    pendDays: 31,           // 「未承認の日」でさかのぼる日数
+    learnDays: 14,          // 「過去から学習」でさかのぼる日数
+    pendDays: 14,           // 「未承認の日」でさかのぼる日数
     showAll: true,
     fullSpanMin: 480,       // 出勤〜退勤がこの分数以上ならフルタイム（休憩1時間）
     shortSpanMax: 360,      // 出勤〜退勤がこの分数以下ならショートタイム（休憩なし）
@@ -28,8 +28,9 @@
   };
   let S = (() => { try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}')); } catch (e) { return Object.assign({}, DEFAULTS); } })();
   const saveSettings = () => localStorage.setItem(LS_SETTINGS, JSON.stringify(S));
-  if (S.learnDays === 14) S.learnDays = 31; // 前の初期値（14日）のままなら31日にする
-  if (S.pendDays === 14) S.pendDays = 31;
+  if (S.learnDays === 31 && !S.learn14) { S.learnDays = 14; S.learn14 = true; saveSettings(); } // 初期値を14日に戻した（31日のままの人は1回だけ14日に）
+  // 学習とサマリの未承認は、同じ日数（さかのぼる日数）を使う
+  S.pendDays = S.learnDays;
 
   /* ================= ユーティリティ ================= */
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -657,8 +658,7 @@
     ['roundEndMin', '退勤打刻の切り捨て単位(分)'],
     ['baseUnitMin', '基準のない人の切り上げ単位(分)'],
     ['lateUnitMin', '遅刻時の切り上げ単位(分)'],
-    ['learnDays', '過去から学習する日数'],
-    ['pendDays', '未承認の日を探す日数'],
+    ['learnDays', 'さかのぼる日数（学習・サマリ）'],
     ['fullSpanMin', 'フルタイムとみなす勤務の長さ(分・以上)'],
     ['shortSpanMax', 'ショートタイムとみなす勤務の長さ(分・以下)'],
     ['breakStart', 'フルタイムの休憩開始時刻'],
@@ -670,7 +670,12 @@
     setBox.innerHTML = SET_FIELDS.map(([k, l]) => `<label>${l}<input type="${typeof DEFAULTS[k] === 'string' ? 'text' : 'number'}" data-k="${k}" value="${S[k]}"></label>`).join('') +
       `<label class="cb"><input type="checkbox" id="hba-showall" ${S.showAll ? 'checked' : ''}>全ページを1画面に表示（次回の読み込みから）</label>` +
       `<label class="cb"><input type="checkbox" id="hba-live" ${S.dryRun ? '' : 'checked'}>本番モード（HRMOSに保存する）</label>` +
-      `<div style="grid-column:1/-1"><button class="p" id="hba-setsave">保存</button></div>`;
+      `<div style="grid-column:1/-1;display:flex;gap:8px"><button class="p" id="hba-setsave">保存</button><button id="hba-setdef">初期値に戻す</button></div>`;
+    // 初期値に戻す：入力欄を初期値にするだけ（［保存］を押すまで反映しない）。本番モードのチェックはそのまま
+    setBox.querySelector('#hba-setdef').onclick = () => {
+      setBox.querySelectorAll('input[data-k]').forEach((i) => (i.value = DEFAULTS[i.dataset.k]));
+      setBox.querySelector('#hba-showall').checked = DEFAULTS.showAll;
+    };
     setBox.querySelector('#hba-setsave').onclick = () => {
       setBox.querySelectorAll('input[data-k]').forEach((i) => (S[i.dataset.k] = typeof DEFAULTS[i.dataset.k] === 'string' ? fixTime(i.value) : Number(i.value)));
       S.showAll = setBox.querySelector('#hba-showall').checked;
@@ -679,6 +684,7 @@
         if (live && !confirm('本番モードに切り替えます。以降の操作はHRMOSに保存されます。よろしいですか？')) setBox.querySelector('#hba-live').checked = false;
         else { S.dryRun = !live; updateMode(); }
       }
+      S.pendDays = S.learnDays;
       saveSettings(); setBox.classList.remove('open'); log('設定を保存しました'); render();
     };
   };
@@ -1295,7 +1301,7 @@
   .hba-in button{font-size:12px;padding:1px 8px;border:1px solid #cbd5e1;background:#fff;border-radius:3px;cursor:pointer}
   .hba-in button.p{background:#2f6fde;color:#fff;border-color:#2f6fde}
   .hba-in label{display:inline-flex;align-items:center;gap:2px;color:#555;white-space:nowrap}
-  #hba-bar{position:relative;z-index:50;margin-left:auto !important;background:#fff;border:1px solid #d0d5dd;border-radius:6px;padding:6px 10px;margin:4px 0 8px auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap;width:fit-content;font-size:12px;color:#222}
+  #hba-bar{position:relative;z-index:auto;margin-left:auto !important;background:#fff;border:1px solid #d0d5dd;border-radius:6px;padding:6px 10px;margin:4px 0 8px auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap;width:fit-content;font-size:12px;color:#222}
   #hba-bar{background:#f8fafc}
   #hba-bar .grp{padding:3px 4px 3px 8px;border-radius:14px;border:1px solid transparent}
   #hba-bar .grp button{border-radius:12px;color:#fff;border:none}
@@ -1389,6 +1395,8 @@
   #hba-bar .grp.s-learn{padding-left:5px}
   #hba-bar.inline{align-self:flex-end}
   #hba-bar{padding-bottom:22px}
+  #hba-bar .hb-cw{position:relative;display:inline-flex}
+  #hba-bar .hb-cnt{position:absolute;left:0;right:0;top:calc(100% + 3px);text-align:center;font-size:11px;line-height:14px;color:#888;white-space:nowrap}
   /* 日勤・夜勤は「全員表示」と同じ四角いボタン。選んでいる間だけ色を付ける */
   #hba-bar .grp[data-s]{background:#fff !important;color:#222 !important;border:1px solid #cbd5e1 !important;border-radius:4px !important;padding:0 12px !important;height:29px;box-sizing:border-box;gap:6px;line-height:1.3}
   #hba-bar .grp[data-s] .cnt{background:#f1f3f6;color:#333;line-height:20px}
@@ -1453,7 +1461,10 @@
 
   const ckBox = (r, text = '選択') => `<label class="hsel"><input type="checkbox" class="hck" ${checked.has(r.workId) ? 'checked' : ''}>${text}</label>`;
   // 「選択」を付けられる行：直す内容がある、または承認できる、まだ承認していない人
-  const isSelectable = (r) => !r.approved && rowState[r.workId] !== 'done' && (hasPending(pendingEdit(r)) || r.ready);
+  // 申請待ちでも、当日以外で直す所が残っていなければ、修正画面の［承認する］と同じ方法で承認できる
+  const isWaitApprovable = (r) => !r.approved && rowState[r.workId] !== 'done' && !r.canApprove && !isTodayPage && !!r.editUrl &&
+    !r.needStart && !r.noShow && !r.brk && !r.endFix && !(r.otherIssues || []).length && !r.working;
+  const isSelectable = (r) => !r.approved && rowState[r.workId] !== 'done' && (hasPending(pendingEdit(r)) || r.ready || isWaitApprovable(r));
   // 要確認・入力待ちが残っていて、このまま承認してはいけない行
   const blockReason = (r) => {
     if (r.brk && r.brk.check && !brkVal(r)) return '休憩が要確認';
@@ -1532,7 +1543,7 @@
     if (r.working) return `<span class="tg n">勤務中</span>`;
     // 申請待ち：当日以外は、修正画面の［承認する］と同じ方法で承認できる
     if (!r.canApprove) return !isTodayPage && r.editUrl
-      ? `<span class="hba-grid">${err}${item('<span class="tg n">申請待ち</span>')}</span><span class="hba-act"><button type="button" class="p hwa">承認</button></span>`
+      ? `<span class="hba-grid">${err}${item('<span class="tg n">申請待ち</span>')}</span><span class="hba-act">${isSelectable(r) ? ckBox(r) : ''}<button type="button" class="p hwa">承認</button></span>`
       : `<span class="tg n">申請待ち</span>`;
     return err;
   }
@@ -1576,6 +1587,7 @@
       const pe = pendingEdit(r);
       if (hasPending(pe)) { if (r.editUrl) jobs.push({ r, edit: true, approve: true, e: pe, run: () => submitEdit(r, pe, true) }); }
       else if (r.ready) jobs.push({ r, approve: true, run: () => putApprove(r) });
+      else if (isWaitApprovable(r)) jobs.push({ r, edit: true, approve: true, e: {}, run: () => submitEdit(r, {}, true) });
     });
     runJobs(jobs, '選択を承認');
   }
@@ -1927,7 +1939,11 @@
     const grp = (id, label, g, cls, warn = 0) =>
       `<span class="grp ${cls}" data-f="${id}">${label} <b class="cnt${g.length && id !== 'hb-done' ? ' hot' : ''}">${g.length}</b>${warn ? `<b class="cnt w">${warn}</b>` : ''}</span>`;
     bar.innerHTML = `
-      <button id="hb-clearf" ${rowFilter || shiftFilter ? '' : 'disabled'}>全員表示</button>
+      <span class="hb-cw"><button id="hb-clearf" ${rowFilter || shiftFilter ? '' : 'disabled'}>全員表示</button><span class="hb-cnt">${(() => {
+        const all = ROWS.filter((r) => r.live && r.tr).length;
+        const vis = ROWS.filter((r) => r.live && r.tr && r.tr.style.display !== 'none').length;
+        return rowFilter || shiftFilter ? `${vis} / ${all}人` : `${all}人`;
+      })()}</span></span>
       <span class="sep"></span>
       <span class="grp s-day" data-s="day">日勤</span>
       <span class="grp s-night" data-s="night">夜勤</span>
