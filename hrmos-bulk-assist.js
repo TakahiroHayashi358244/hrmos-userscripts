@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.27.3（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.28.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.27.3'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.28.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1405,6 +1405,7 @@
   #hba-edit .pb{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
   #hba-edit .pbtn{height:34px;padding:0 18px;border:1px solid #cbd5e1;border-radius:4px;background:#fff;cursor:pointer;font-size:14px}
   #hba-edit .pbtn.p{background:#2f6fde;border-color:#2f6fde;color:#fff}
+  #hba-edit .pbtn.dk{background:#666;border-color:#666;color:#fff}
   #hba-edit .pbtn:disabled{opacity:.5;cursor:default}
   .hba-in .hba-l{flex-wrap:nowrap !important;align-items:center}
   .hba-in .hba-grid{display:grid;grid-template-columns:max-content max-content max-content;gap:4px 6px;align-items:center}
@@ -1614,7 +1615,7 @@
     document.getElementById('hba-edit')?.remove();
     const ov = document.createElement('div');
     ov.id = 'hba-edit';
-    ov.innerHTML = `<div class="box"><div class="hd"><b>${esc(r.empNo)} ${esc(r.name)}</b><span class="sub">打刻 ${esc(r.startPunch || '-')}〜${esc(r.endPunch || '-')}　休憩 ${esc(r.rest || '0:00')}</span><span style="flex:1"></span><button type="button" class="x">閉じる</button></div><div class="bd"><p class="ld">読み込み中…</p></div></div>`;
+    ov.innerHTML = `<div class="box"><div class="hd"><b>${esc(r.empNo)} ${esc(r.name)}</b><span class="sub">打刻 ${esc(r.startPunch || '-')}〜${esc(r.endPunch || '-')}　休憩 ${esc(r.rest || '0:00')}</span><span style="flex:1"></span><button type="button" class="x">戻る</button></div><div class="bd"><p class="ld">読み込み中…</p></div></div>`;
     document.body.appendChild(ov);
     const key = (e) => { if (e.key === 'Escape') close(); };
     const close = () => { ov.remove(); document.removeEventListener('keydown', key); };
@@ -1654,13 +1655,15 @@
         ${f('work[comment]') ? `<span class="pl">コメント</span><span class="pc" style="grid-column:span 2"><textarea class="pcm">${esc(f('work[comment]').value)}</textarea></span>` : ''}
       </div>
       <p class="er" hidden></p>
-      <div class="pb"><button type="button" class="pbtn p reg">登録</button></div>`;
+      <div class="pb"><button type="button" class="pbtn back">戻る</button><button type="button" class="pbtn p reg">登録する</button><button type="button" class="pbtn dk rev">差し戻す</button><button type="button" class="pbtn p app">承認する</button></div>`;
     bd.querySelectorAll('input.pt').forEach((i) => {
       i.addEventListener('change', () => { i.value = fixTime(i.value); });
       i.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') ev.preventDefault(); });
     });
 
-    const submit = async (approve) => {
+    // mode：'add'（登録する）｜'reverted'（差し戻す）｜'approved'（承認する）。HRMOSの修正画面の3つのボタンと同じ
+    const submit = async (mode) => {
+      const approve = mode === 'approved';
       const er = bd.querySelector('.er');
       er.hidden = true;
       const fd = new FormData(form);
@@ -1692,24 +1695,27 @@
         if (h) fd.set(`work[${n}]`, c.checked ? onVal : '0'); // チェックなしは HRMOS と同じく 0
       });
       if (bd.querySelector('.pcm')) fd.set('work[comment]', bd.querySelector('.pcm').value);
-      const btn = form.querySelector(approve ? '#approved_button' : '#submit_button');
-      if (!btn) { er.textContent = approve ? '「承認する」ボタンがありません' : '登録ボタンがありません'; er.hidden = false; return; }
+      const BTN = { add: ['#submit_button', '登録する'], reverted: ['#reverted_button', '差し戻す'], approved: ['#approved_button', '承認する'] }[mode];
+      const btn = form.querySelector(BTN[0]);
+      if (!btn) { er.textContent = `「${BTN[1]}」ボタンがありません`; er.hidden = false; return; }
       fd.append(btn.name, btn.value);
-      const label = `${r.empNo} ${r.name}：${changes.join('、') || '変更なし'}${approve ? '＋承認' : ''}`;
+      const label = `${r.empNo} ${r.name}：${changes.join('、') || '変更なし'}${mode === 'add' ? '' : '＋' + BTN[1]}`;
       bd.querySelectorAll('.pbtn').forEach((b) => (b.disabled = true));
       try {
         if (S.dryRun) log(`試行（送っていません）：${label}`);
         else {
           const res2 = await fetch(new URL(form.getAttribute('action'), location.origin), { method: 'POST', body: fd, credentials: 'include' });
-          await confirmSaved(r, fd, res2, approve);
+          await confirmSaved(r, fd, res2, mode !== 'add');
           log(`完了：${label}`);
         }
+        // 承認したときは、右の本物のボタンが「承認取消」に変わったのを確かめる
+        if (approve) await showApprovedCell(r, S.dryRun ? 'dry' : 'ok');
       } catch (e) {
         er.textContent = '登録できませんでした：' + e.message.slice(0, 150); er.hidden = false;
         bd.querySelectorAll('.pbtn').forEach((b) => (b.disabled = false));
         return;
       }
-      if (!approve) {
+      if (mode === 'add') {
         // 登録だけ：行は閉じずに「修正画面 登録済［修正］」を出し、選択や承認を続けられるようにする
         (itemDone[r.workId] = itemDone[r.workId] || {}).fix = true;
         const nv = (n) => { const i = bd.querySelector(`input.pt[data-n="${n}"]`); return i ? i.value.trim() : ''; };
@@ -1719,16 +1725,16 @@
         return;
       }
       rowState[r.workId] = 'done';
-      doneNote[r.workId] = `修正 ${approve ? '承認済' : '登録済'}`;
+      doneNote[r.workId] = approve ? '修正 承認済' : '差し戻し済';
       checked.delete(r.workId); delete edits[r.workId];
-      if (approve) {
-        approvedNow.add(r.workId);
-        const sp = document.getElementById(`work_${r.workId}`);
-        if (sp) sp.innerHTML = '<span style="color:#067647">承認済</span>';
-      }
+      if (approve) approvedNow.add(r.workId);
+      else { const sp = document.getElementById(`work_${r.workId}`); if (sp) sp.innerHTML = '<span>差し戻し</span>'; }
       close(); render();
     };
-    bd.querySelector('.reg').onclick = () => submit(false);
+    bd.querySelector('.reg').onclick = () => submit('add');
+    bd.querySelector('.rev').onclick = () => submit('reverted');
+    bd.querySelector('.app').onclick = () => submit('approved');
+    bd.querySelector('.back').onclick = close;
   }
   const renderOne = (r) => renderInline1(r);
   const renderInline1 = (r) => { const keep = ROWS; ROWS = [r]; renderInline(); ROWS = keep; };
