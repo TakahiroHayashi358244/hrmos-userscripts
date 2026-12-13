@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.31.6（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.31.7（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.31.6'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.31.7'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1395,6 +1395,8 @@
   #hba-bar .grp.s-learn{padding-left:5px}
   #hba-bar.inline{align-self:flex-end}
   #hba-bar{padding-bottom:22px}
+  #hba-bar .hb-cw{position:relative;display:inline-flex}
+  #hba-bar .hb-cnt{position:absolute;left:0;right:0;top:calc(100% + 3px);text-align:center;font-size:11px;line-height:14px;color:#888;white-space:nowrap}
   /* 日勤・夜勤は「全員表示」と同じ四角いボタン。選んでいる間だけ色を付ける */
   #hba-bar .grp[data-s]{background:#fff !important;color:#222 !important;border:1px solid #cbd5e1 !important;border-radius:4px !important;padding:0 12px !important;height:29px;box-sizing:border-box;gap:6px;line-height:1.3}
   #hba-bar .grp[data-s] .cnt{background:#f1f3f6;color:#333;line-height:20px}
@@ -1937,7 +1939,11 @@
     const grp = (id, label, g, cls, warn = 0) =>
       `<span class="grp ${cls}" data-f="${id}">${label} <b class="cnt${g.length && id !== 'hb-done' ? ' hot' : ''}">${g.length}</b>${warn ? `<b class="cnt w">${warn}</b>` : ''}</span>`;
     bar.innerHTML = `
-      <button id="hb-clearf" ${rowFilter || shiftFilter ? '' : 'disabled'}>全員表示</button>
+      <span class="hb-cw"><button id="hb-clearf" ${rowFilter || shiftFilter ? '' : 'disabled'}>全員表示</button><span class="hb-cnt">${(() => {
+        const all = ROWS.filter((r) => r.live && r.tr).length;
+        const vis = ROWS.filter((r) => r.live && r.tr && r.tr.style.display !== 'none').length;
+        return rowFilter || shiftFilter ? `${vis} / ${all}人` : `${all}人`;
+      })()}</span></span>
       <span class="sep"></span>
       <span class="grp s-day" data-s="day">日勤</span>
       <span class="grp s-night" data-s="night">夜勤</span>

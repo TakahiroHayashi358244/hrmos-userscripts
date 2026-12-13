@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HRMOS勤怠 修正画面の調査（読み取りのみ）
 // @namespace    https://gworker.jp/
-// @version      1.1.4
+// @version      1.2.0
 // @description  一括承認画面から修正画面の作りを調べて書き出す。「テスト送信」だけは、HRMOSが必ず断る値を1回送る
 // @match        https://p.ieyasu.co/*bulk_approvals*
 // @grant        none
@@ -145,6 +145,33 @@
     out.push('', `== 修正画面（社員番号 ${empNo(hit.tr)}）==`);
     if (!form) { out.push('修正フォームが見つかりません'); return; }
     dumpForm(form, out, /next_day|_at_str|segment|status/);
+  });
+
+  // 読込確認：HRMOSの全ページの人と、今の画面に並んでいる人を比べる（読み取りのみ）
+  mk('読込確認', async (out) => {
+    const pageUrl = (p) => { const u = new URL(location.href); u.searchParams.set('page', String(p)); return u.toString(); };
+    const idOf = (tr) => (tr.querySelector('[id^="work_edit_"]')?.id || '').replace('work_edit_', '') || ((tr.querySelector('a[href*="/edit/"]')?.getAttribute('href') || '').match(/\/edit\/(\d+)/) || [])[1] || '';
+    const src = new Map();
+    let maxPage = 1, totalText = '';
+    for (let p = 1; p <= maxPage && p <= 50; p++) {
+      const doc = parse(await (await fetch(pageUrl(p), { credentials: 'include' })).text());
+      doc.querySelectorAll('a[href*="page="]').forEach((a) => { const n = parseInt(new URL(a.getAttribute('href'), location.origin).searchParams.get('page'), 10); if (n > maxPage && n < 100) maxPage = n; });
+      if (!totalText) { const m = (doc.body.textContent || '').match(/(全\s*[\d,]+\s*件|[\d,]+\s*件中)/); if (m) totalText = m[1]; }
+      const trs = [...doc.querySelectorAll('#editGraphTable tr')].filter((tr) => tr.querySelector('td.cellName'));
+      out.push(`${p}ページ目：${trs.length}人`);
+      trs.forEach((tr) => src.set(idOf(tr) || `?${p}-${empNo(tr)}`, { p, no: empNo(tr) }));
+      if (!trs.length) break;
+    }
+    const screen = [...document.querySelectorAll('#editGraphTable tr')].filter((tr) => tr.querySelector('td.cellName'));
+    const scrIds = screen.map(idOf);
+    const dup = scrIds.filter((id, i) => id && scrIds.indexOf(id) !== i);
+    const missing = [...src.entries()].filter(([id]) => !scrIds.includes(id));
+    const extra = scrIds.filter((id) => id && !src.has(id));
+    out.push('', `HRMOS：全${maxPage}ページ・${src.size}人${totalText ? `（画面の表記：${totalText}）` : ''}`);
+    out.push(`今の画面に並んでいる人：${screen.length}人`);
+    out.push(`画面にいない人：${missing.length}人${missing.length ? '　' + missing.slice(0, 30).map(([, v]) => `${v.p}P ${v.no}`).join('、') : ''}`);
+    out.push(`画面に2回出ている人：${dup.length}人${dup.length ? '　' + dup.slice(0, 30).join('、') : ''}`);
+    out.push(`HRMOSにいないのに画面にいる人：${extra.length}人`);
   });
 
   // 4) 申請待ちの人の画面（読み取りのみ）
