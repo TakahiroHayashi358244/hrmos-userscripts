@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.31.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.31.1（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.31.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.31.1'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1295,7 +1295,7 @@
   .hba-in button{font-size:12px;padding:1px 8px;border:1px solid #cbd5e1;background:#fff;border-radius:3px;cursor:pointer}
   .hba-in button.p{background:#2f6fde;color:#fff;border-color:#2f6fde}
   .hba-in label{display:inline-flex;align-items:center;gap:2px;color:#555;white-space:nowrap}
-  #hba-bar{position:relative;z-index:50;margin-left:auto !important;background:#fff;border:1px solid #d0d5dd;border-radius:6px;padding:6px 10px;margin:4px 0 8px auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap;width:fit-content;font-size:12px;color:#222}
+  #hba-bar{position:relative;z-index:auto;margin-left:auto !important;background:#fff;border:1px solid #d0d5dd;border-radius:6px;padding:6px 10px;margin:4px 0 8px auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap;width:fit-content;font-size:12px;color:#222}
   #hba-bar{background:#f8fafc}
   #hba-bar .grp{padding:3px 4px 3px 8px;border-radius:14px;border:1px solid transparent}
   #hba-bar .grp button{border-radius:12px;color:#fff;border:none}
