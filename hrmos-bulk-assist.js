@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.34.4（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.34.5（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.34.4'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.34.5'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1522,7 +1522,7 @@
   document.head.appendChild(inStyle);
   toggle.style.display = 'none';
 
-  const ckBox = (r, text = '選択') => `<label class="hsel"><input type="checkbox" class="hck" ${checked.has(r.workId) ? 'checked' : ''}>${text}</label>`;
+  const ckBox = (r, text = '') => `<label class="hsel"><input type="checkbox" class="hck" ${checked.has(r.workId) ? 'checked' : ''}>${text}</label>`;
   // 「選択」を付けられる行：直す内容がある、または承認できる、まだ承認していない人
   // 申請待ちでも、当日以外で直す所が残っていなければ、修正画面の［承認する］と同じ方法で承認できる
   const isWaitApprovable = (r) => !r.approved && rowState[r.workId] !== 'done' && !r.canApprove && !isTodayPage && !!r.editUrl &&
