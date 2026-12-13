@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.30.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.31.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.30.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.31.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1133,6 +1133,8 @@
   };
   const dryNote = {};   // workId -> 試行した内容
   const doneNote = {};  // workId -> 保存した内容（再読込までの表示用）
+  const fixBusy = {};   // workId -> 小窓から送っている最中のボタン名（登録する／差し戻す／承認する）
+  const errNote = {};   // workId -> 失敗した理由
   async function runJobs(jobs, label, opts = {}) {
     if (running) {
       if (opts.quick) {
@@ -1159,6 +1161,7 @@
         // 承認したときは、右の本物のボタンが「承認取消」に変わったのを確かめてから完了にする
         if (j.approve && (res === 'ok' || res === 'dry')) await showApprovedCell(j.r, res);
         ok++;
+        if (j.after) { if (res === 'ok') sent++; j.after(res); } else
         // 試行モードでも、画面の見た目は本番と同じにする（HRMOSには送らない）
         if ((res === 'ok' || res === 'dry') && !j.approve && j.e && hasPending(j.e)) {
           // 登録だけ：その項目だけ「登録済」にして、行は残す
@@ -1172,8 +1175,9 @@
           if (j.approve) approvedNow.add(j.r.workId);
         }
       } catch (e) {
-        ng++; rowState[j.r.workId] = 'err';
+        ng++; rowState[j.r.workId] = 'err'; errNote[j.r.workId] = e.message;
         log(`失敗：${j.r.empNo} ${j.r.name}　${e.message}`);
+        if (j.fail) j.fail(e);
       }
       busyIds.delete(j.r.workId); renderOne(j.r);
       const c = $('#hba-foot .sub'); if (c) c.textContent = `処理中 ${i + 1}/${jobs.length}`;
@@ -1465,7 +1469,7 @@
       return `<span class="tg g">${esc(doneNote[r.workId] || '処理済')}</span>`;
     }
     if (r.approved) return '';
-    const err = rowState[r.workId] === 'err' ? item('<span class="tg w">失敗（ログ参照）</span>') : '';
+    const err = rowState[r.workId] === 'err' ? item(`<span class="tg w" title="${esc(errNote[r.workId] || '')}">失敗：${esc((errNote[r.workId] || 'ログ参照').slice(0, 40))}</span>`) : '';
     const rows = [];
     const pe = pendingEdit(r);
     const pending = !!(pe.kubun || pe.brk || pe.end); // 出勤だけなら「登録」、ほかの修正もあれば「承認」
@@ -1514,10 +1518,14 @@
         `<input class="t hpe" placeholder="--:--" value="${esc(endVal(r))}"><span class="why">${esc(r.endFix ? r.endFix.why : '修正')}</span>`,
         '<button type="button" class="hsave" data-step="end">登録</button>'));
     }
-    if (dn.fix) rows.push(item('<span class="tg n">修正画面</span>', '<span class="tg g">登録済</span>', '<button type="button" class="hedit">修正</button>'));
+    if (fixBusy[r.workId]) rows.push(item('<span class="tg n">修正画面</span>', `<span class="tg n">${esc(fixBusy[r.workId].replace(/する$/, ''))}中</span>`));
+    else if (dn.fix) rows.push(item('<span class="tg n">修正画面</span>', '<span class="tg g">登録済</span>', '<button type="button" class="hedit">修正</button>'));
     r.otherIssues.forEach((i) => rows.push(item(`<span class="tg w">${esc(i)}</span>`)));
     if (rows.length) {
-      const act = `${isSelectable(r) ? ckBox(r) : ''}${pending ? '<button type="button" class="p hsa">承認</button>' : ''}`;
+      // 承認ボタン：直す内容が残っていても、すべて登録済でも、承認できる状態なら右端に出す
+      const canGo = !fixBusy[r.workId] && (pending || r.ready || (isSelectable(r) && !blockReason(r)));
+      const waitGo = !fixBusy[r.workId] && !r.canApprove && !isTodayPage && r.editUrl && !blockReason(r) && !r.needStart && !r.noShow;
+      const act = `${isSelectable(r) ? ckBox(r) : ''}${canGo && r.canApprove ? '<button type="button" class="p hsa">承認</button>' : waitGo ? '<button type="button" class="p hwa">承認</button>' : canGo ? '<button type="button" class="p hsa">承認</button>' : ''}`;
       return `<span class="hba-grid">${err}${rows.join('')}</span>${act ? `<span class="hba-act">${act}</span>` : ''}`;
     }
     if (r.ready) return `<span class="hba-grid">${err}${item('<span class="tg s-ok">⑤ 承認できます</span>')}</span><span class="hba-act">${ckBox(r)}<button type="button" class="p hsa">承認</button></span>`;
@@ -1738,36 +1746,39 @@
       if (!btn) { er.textContent = `「${BTN[1]}」ボタンがありません`; er.hidden = false; return; }
       fd.append(btn.name, btn.value);
       const label = `${r.empNo} ${r.name}：${changes.join('、') || '変更なし'}${mode === 'add' ? '' : '＋' + BTN[1]}`;
-      bd.querySelectorAll('.pbtn').forEach((b) => (b.disabled = true));
-      try {
-        if (S.dryRun) log(`試行（送っていません）：${label}`);
-        else {
+      // 送るのは裏で行い、小窓はすぐ閉じる（行には「登録中」を出し、終わったら結果に変える）
+      const nv = (n) => { const i = bd.querySelector(`input.pt[data-n="${n}"]`); return i ? i.value.trim() : ''; };
+      const vals = { start: nv('work[start_at_str]'), end: nv('work[end_at_str]') };
+      fixBusy[r.workId] = BTN[1];
+      delete errNote[r.workId];
+      close();
+      runJobs([{
+        r, edit: true, approve, e: {},
+        run: async () => {
+          if (S.dryRun) { log(`試行（送っていません）：${label}`); return 'dry'; }
           const res2 = await fetch(new URL(form.getAttribute('action'), location.origin), { method: 'POST', body: fd, credentials: 'include' });
           await confirmSaved(r, fd, res2, mode !== 'add');
           log(`完了：${label}`);
-        }
-        // 承認したときは、右の本物のボタンが「承認取消」に変わったのを確かめる
-        if (approve) await showApprovedCell(r, S.dryRun ? 'dry' : 'ok');
-      } catch (e) {
-        er.textContent = '登録できませんでした：' + e.message.slice(0, 150); er.hidden = false;
-        bd.querySelectorAll('.pbtn').forEach((b) => (b.disabled = false));
-        return;
-      }
-      if (mode === 'add') {
-        // 登録だけ：行は閉じずに「修正画面 登録済［修正］」を出し、選択や承認を続けられるようにする
-        (itemDone[r.workId] = itemDone[r.workId] || {}).fix = true;
-        const nv = (n) => { const i = bd.querySelector(`input.pt[data-n="${n}"]`); return i ? i.value.trim() : ''; };
-        patchRow(r, { start: nv('work[start_at_str]'), end: nv('work[end_at_str]') });
-        savedNow.add(r.workId);
-        close(); render();
-        return;
-      }
-      rowState[r.workId] = 'done';
-      doneNote[r.workId] = approve ? '修正 承認済' : '差し戻し済';
-      checked.delete(r.workId); delete edits[r.workId];
-      if (approve) approvedNow.add(r.workId);
-      else { const sp = document.getElementById(`work_${r.workId}`); if (sp) sp.innerHTML = '<span>差し戻し</span>'; }
-      close(); render();
+          return 'ok';
+        },
+        after: () => {
+          delete fixBusy[r.workId];
+          if (mode === 'add') {
+            // 登録だけ：行は閉じずに「修正画面 登録済［修正］」を出し、選択や承認を続けられるようにする
+            (itemDone[r.workId] = itemDone[r.workId] || {}).fix = true;
+            patchRow(r, vals);
+            savedNow.add(r.workId);
+            return;
+          }
+          rowState[r.workId] = 'done';
+          doneNote[r.workId] = approve ? '修正 承認済' : '差し戻し済';
+          checked.delete(r.workId); delete edits[r.workId];
+          if (approve) approvedNow.add(r.workId);
+          else { const sp = document.getElementById(`work_${r.workId}`); if (sp) sp.innerHTML = '<span>差し戻し</span>'; }
+        },
+        fail: () => { delete fixBusy[r.workId]; },
+      }], `修正画面から${BTN[1]}`, { quick: true });
+      renderOne(r);
     };
     const on = (c, fn) => { const b = bd.querySelector(c); if (b) b.onclick = fn; };
     on('.reg', () => submit('add'));
