@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HRMOS勤怠 修正画面の調査（読み取りのみ）
 // @namespace    https://gworker.jp/
-// @version      1.2.0
+// @version      1.2.1
 // @description  一括承認画面から修正画面の作りを調べて書き出す。「テスト送信」だけは、HRMOSが必ず断る値を1回送る
 // @match        https://p.ieyasu.co/*bulk_approvals*
 // @grant        none
@@ -124,6 +124,15 @@
     const sh = all.map(({ tr }) => hours(t1(tr))[0]).filter((h) => h !== undefined);
     const eh = all.map(({ tr }) => Math.max(-1, ...hours(t2(tr)))).filter((h) => h >= 0);
     out.push(`出勤の時（最小〜最大）：${sh.length ? Math.min(...sh) + '〜' + Math.max(...sh) : 'なし'}　退勤の時（最小〜最大）：${eh.length ? Math.min(...eh) + '〜' + Math.max(...eh) : 'なし'}`, '');
+    // 夜勤かもしれない人（出勤が14時以降・退勤が9時以前・「翌」付き・勤務区分に夜の字）を一覧にする
+    const k1 = (tr) => txt(tr.querySelector('td.cellKubun .item01')), k2 = (tr) => txt(tr.querySelector('td.cellKubun .item02'));
+    const maybe = all.filter(({ tr }) => {
+      const sh0 = hours(t1(tr))[0], eh0 = hours(t2(tr));
+      return isN(tr) || (sh0 !== undefined && sh0 >= 14) || eh0.some((h) => h <= 9) || /夜/.test(k1(tr) + k2(tr));
+    });
+    out.push(`== 夜勤かもしれない人 ${maybe.length}人（○＝本体が夜勤と判定）==`);
+    maybe.slice(0, 80).forEach(({ tr, p }) => out.push(`${isN(tr) ? '○' : '×'} ${p}P ${empNo(tr)}  区分「${k1(tr)}／${k2(tr)}」 出勤「${t1(tr)}」 退勤「${t2(tr)}」`));
+    out.push('');
     night.slice(0, 5).forEach(({ tr, p }) => {
       out.push(`${p}ページ目　社員番号 ${empNo(tr)}　鉛筆 ${tr.querySelector('td.cellDate a[href*="/edit/"]') ? 'あり' : 'なし'}　申請承認欄「${txt(tr.querySelector('td.cellBtn')).slice(0, 20)}」`);
       out.push('  出勤欄 ' + (tr.querySelector('td.cellTime01')?.innerHTML || '').replace(/\s+/g, ' ').trim().slice(0, 300));
