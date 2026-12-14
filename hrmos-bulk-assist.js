@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.37.1（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.37.2（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.37.1'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.37.2'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1508,6 +1508,7 @@
   .hba-in{gap:3px !important}
   .hba-in label.hsel input{width:12px !important;height:12px !important}
   .hba-in label.hsel.hsp{visibility:hidden}
+  .hba-in .tg.hbz{color:#64748b !important;background:#f1f5f9 !important}
   th .hba-head{gap:3px !important}
   th .hba-head .hg{gap:3px !important}
   th .hba-head button{padding:0 5px !important}
@@ -1597,7 +1598,12 @@
     const regSel = startOnlyReg(r) && isSelectable(r);
     let regCk = regSel;
     // 2つ目以降の［登録］の前には同じ幅の空きを置き、［登録］の位置を縦にそろえる
-    const regBtn = (h) => { if (noReg) return ''; const c = regCk ? `<label class="hsel"><input type="checkbox" class="hckr" ${checkedReg.has(r.workId) ? 'checked' : ''}></label>` : regSel ? '<label class="hsel hsp"><input type="checkbox" tabindex="-1"></label>' : ''; regCk = false; return c + h; };
+    const busyTxt = fixBusy[r.workId] ? `${fixBusy[r.workId].replace(/する$/, '')}中` : '';
+    let busyShown = false;
+    const regBtn = (h) => {
+      // 小窓から送っている間は、最初の［登録］の場所に「登録中」を出す（並びは変えない）
+      if (busyTxt && !noReg) { const c = regSel ? '<label class="hsel hsp"><input type="checkbox" tabindex="-1"></label>' : ''; const t = busyShown ? '' : `<span class="tg n hbz">${esc(busyTxt)}</span>`; busyShown = true; return c + t; }
+      if (noReg) return ''; const c = regCk ? `<label class="hsel"><input type="checkbox" class="hckr" ${checkedReg.has(r.workId) ? 'checked' : ''}></label>` : regSel ? '<label class="hsel hsp"><input type="checkbox" tabindex="-1"></label>' : ''; regCk = false; return c + h; };
     const doneLine = (cls, label, val, step) => item(`<span class="tg ${cls}">${label}</span>`, `<span class="tg g">${esc(val)} 登録済</span>`, `<button type="button" class="hfix" data-step="${step}">修正</button>`);
     if (dn.off && !ag.off) rows.push(doneLine('s-off', '①', dn.off, 'off'));
     if (r.noShow || ag.off) {
@@ -1641,8 +1647,7 @@
         `<input class="t hpe" placeholder="--:--" value="${esc(endVal(r))}"><span class="why">${esc(r.endFix ? r.endFix.why : '修正')}</span>`,
         regBtn('<button type="button" class="hsave" data-step="end">登録</button>')));
     }
-    if (fixBusy[r.workId]) rows.push(item('<span class="tg n">修正画面</span>', `<span class="tg n">${esc(fixBusy[r.workId].replace(/する$/, ''))}中</span>`));
-    else if (dn.fix) rows.push(item('<span class="tg n">修正画面</span>', '<span class="tg g">登録済</span>', '<button type="button" class="hedit">修正</button>'));
+    if (dn.fix && !fixBusy[r.workId]) rows.push(item('<span class="tg n">修正</span>', '<span class="tg g">登録済</span>', '<button type="button" class="hedit">修正</button>'));
     r.otherIssues.forEach((i) => rows.push(item(`<span class="tg w">${esc(i)}</span>`)));
     if (rows.length) {
       // 承認ボタン：直す内容が残っていても、すべて登録済でも、承認できる状態なら右端に出す
@@ -1651,6 +1656,8 @@
       // 出勤時刻を変えるときは登録だけ（承認はしない）
       // 登録だけの人は、左の［登録］で行う。右側にはチェックだけ出す
       const regOnly = startOnlyReg(r);
+      if (busyTxt && !busyShown) { busyShown = true; return `<span class="hba-grid">${err}${rows.join('')}</span><span class="hba-act"><span class="tg n hbz">${esc(busyTxt)}</span></span>`; }
+      if (busyTxt) return `<span class="hba-grid">${err}${rows.join('')}</span>`;
       const act = `${isSelectable(r) && !regOnly ? ckBox(r) : ''}${regOnly ? '' : canGo && r.canApprove ? '<button type="button" class="p hsa">承認</button>' : waitGo ? '<button type="button" class="p hwa">承認</button>' : canGo ? '<button type="button" class="p hsa">承認</button>' : ''}`;
       return `<span class="hba-grid">${err}${rows.join('')}</span>${act ? `<span class="hba-act">${act}</span>` : ''}`;
     }
@@ -1954,6 +1961,14 @@
       // 送るのは裏で行い、小窓はすぐ閉じる（行には「登録中」を出し、終わったら結果に変える）
       const nv = (n) => { const i = bd.querySelector(`input.pt[data-n="${n}"]`); return i ? i.value.trim() : ''; };
       const vals = { start: nv('work[start_at_str]'), end: nv('work[end_at_str]') };
+      // 何を登録したか（行に「② 09:00 登録済」のように出すため）
+      const ov = (n) => { const o = f(n); return o && !o.disabled ? (o.value || '').trim() : ''; };
+      const done2 = {};
+      if (seg && bd.querySelector('.ps2').value !== seg.value) done2.off = txt(bd.querySelector('.ps2').selectedOptions[0]);
+      if (fixTime(vals.start) !== fixTime(ov('work[start_at_str]'))) done2.start = vals.start || '空';
+      if (fixTime(vals.end) !== fixTime(ov('work[end_at_str]'))) done2.end = vals.end || '空';
+      const b1s = nv('work[break_1_start_at_str]'), b1e = nv('work[break_1_end_at_str]');
+      if (fixTime(b1s) !== fixTime(ov('work[break_1_start_at_str]')) || fixTime(b1e) !== fixTime(ov('work[break_1_end_at_str]'))) done2.brk = b1s && b1e ? `${b1s}〜${b1e}` : 'なし';
       fixBusy[r.workId] = BTN[1];
       delete errNote[r.workId];
       close();
@@ -1969,8 +1984,11 @@
         after: () => {
           delete fixBusy[r.workId];
           if (mode === 'add') {
-            // 登録だけ：行は閉じずに「修正画面 登録済［修正］」を出し、選択や承認を続けられるようにする
-            (itemDone[r.workId] = itemDone[r.workId] || {}).fix = true;
+            // 登録だけ：行は閉じずに、登録した項目ごとに「② 09:00 登録済［修正］」を出す（何も変えていなければ「修正 登録済」）
+            const d = (itemDone[r.workId] = itemDone[r.workId] || {});
+            const ag = (again[r.workId] = again[r.workId] || {});
+            Object.keys(done2).forEach((k) => { d[k] = done2[k]; delete ag[k]; if (edits[r.workId]) delete edits[r.workId][k === 'off' ? 'kubun' : k]; });
+            if (!Object.keys(done2).length) d.fix = true;
             patchRow(r, vals);
             savedNow.add(r.workId);
             return;
