@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.37.6（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.37.7（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.37.6'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.37.7'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1027,9 +1027,11 @@
     return m.slice(0, 3).join(' / ');
   };
   async function confirmSaved(r, fd, res2, approve) {
-    const doc2 = new DOMParser().parseFromString(await res2.text(), 'text/html');
-    const msg = msgOf(doc2);
-    if (!res2.ok) throw new Error((msg || `HTTP ${res2.status}`).slice(0, 150));
+    // 保存できたときHRMOSは一覧へ移る（転送する）。転送先の重い一覧は読まずに、転送されたこと自体を成功の印にする
+    const redirected = res2.type === 'opaqueredirect' || (res2.status >= 300 && res2.status < 400);
+    const doc2 = redirected ? null : new DOMParser().parseFromString(await res2.text(), 'text/html');
+    const msg = doc2 ? msgOf(doc2) : '';
+    if (!redirected && !res2.ok) throw new Error((msg || `HTTP ${res2.status}`).slice(0, 150));
     if (approve) return; // 承認は右端の欄が「承認取消」に変わったかで確かめる
     const doc3 = new DOMParser().parseFromString(await (await fetch(r.editUrl, { credentials: 'include' })).text(), 'text/html');
     const f3 = doc3.getElementById('work_form');
@@ -1113,7 +1115,7 @@
       clearTimeout(timer); ctl = new AbortController(); timer = setTimeout(() => ctl.abort(), lim);
       let res2;
       try {
-        res2 = await fetch(new URL(form.getAttribute('action'), location.origin), { method: 'POST', body: fd, credentials: 'include', signal: ctl.signal });
+        res2 = await fetch(new URL(form.getAttribute('action'), location.origin), { method: 'POST', body: fd, credentials: 'include', signal: ctl.signal, redirect: 'manual' });
       } catch (er) {
         // 時間切れ・通信エラーでも、HRMOS側では保存されていることがあるので確かめる
         if (er.name !== 'AbortError' && er.name !== 'TypeError') throw er;
@@ -2012,7 +2014,7 @@
           if (S.dryRun) { log(`試行（送っていません）：${label}`); return 'dry'; }
           let res2;
           try {
-            res2 = await fetch(new URL(form.getAttribute('action'), location.origin), { method: 'POST', body: fd, credentials: 'include' });
+            res2 = await fetch(new URL(form.getAttribute('action'), location.origin), { method: 'POST', body: fd, credentials: 'include', redirect: 'manual' });
           } catch (er) {
             // 通信エラーでも保存されていることがあるので、修正画面を読み直して確かめる
             if (er.name !== 'TypeError' && er.name !== 'AbortError') throw er;
