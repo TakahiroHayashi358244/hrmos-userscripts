@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.36.9（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.37.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.36.9'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.37.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1494,21 +1494,23 @@
   th .hba-head button{padding:0 12px !important}
   .hba-in label.hsel input{width:16px !important;height:16px !important}
   /* 小さめ表示：備考欄に収まるよう全体を詰める（HRMOS本来の列幅のまま） */
-  .hba-in .tg,.hba-in input.t,.hba-in select,.hba-in button,.hba-in label.hsel,th .hba-head button{height:24px !important;line-height:22px !important;font-size:12px !important}
-  .hba-in .tg{padding:0 5px !important}
-  .hba-in input.t{width:50px !important;padding:0 4px !important}
-  .hba-in button{padding:0 8px !important}
-  .hba-in select{padding:0 18px 0 5px !important;background-position:right 3px center !important}
-  .hba-in select.hbk{width:120px !important;min-width:120px !important}
+  .hba-in .tg,.hba-in input.t,.hba-in select,.hba-in button,.hba-in label.hsel,th .hba-head button{height:20px !important;line-height:18px !important;font-size:11px !important}
+  .hba-in .tg{padding:0 4px !important}
+  .hba-in input.t{width:44px !important;padding:0 3px !important}
+  .hba-in button{padding:0 6px !important}
+  .hba-in select{padding:0 14px 0 4px !important;background-position:right 2px center !important}
+  .hba-in select.hbk{width:100px !important;min-width:100px !important}
   .hba-in .hc-l{min-width:0 !important}
-  .hba-in .hc-c{min-width:120px !important}
-  .hba-in .hba-grid{gap:3px 4px !important}
-  .hba-in .hba-act{gap:4px !important}
-  .hba-in{gap:4px !important}
-  .hba-in label.hsel input{width:14px !important;height:14px !important}
-  th .hba-head{gap:4px !important}
-  th .hba-head .hg{gap:4px !important}
-  th .hba-head button{padding:0 6px !important}
+  .hba-in .hc-c{min-width:0 !important}
+  .hba-in .hc-b{gap:3px !important}
+  .hba-in .hba-grid{gap:2px 3px !important}
+  .hba-in .hba-act{gap:3px !important}
+  .hba-in{gap:3px !important}
+  .hba-in label.hsel input{width:12px !important;height:12px !important}
+  .hba-in label.hsel.hsp{visibility:hidden}
+  th .hba-head{gap:3px !important}
+  th .hba-head .hg{gap:3px !important}
+  th .hba-head button{padding:0 5px !important}
   #editGraphTable [data-hbc]{border-radius:3px;padding:0 4px}
   #editGraphTable div[data-hbc]{width:fit-content;margin:0 auto}
   #editGraphTable [data-hbc="hb-off"]{background:#e2d8f7 !important}
@@ -1594,7 +1596,8 @@
     // 登録だけの人は、最初の［登録］の左に登録用のチェックを置く
     const regSel = startOnlyReg(r) && isSelectable(r);
     let regCk = regSel;
-    const regBtn = (h) => { if (noReg) return ''; const c = regCk ? `<label class="hsel"><input type="checkbox" class="hckr" ${checkedReg.has(r.workId) ? 'checked' : ''}></label>` : ''; regCk = false; return c + h; };
+    // 2つ目以降の［登録］の前には同じ幅の空きを置き、［登録］の位置を縦にそろえる
+    const regBtn = (h) => { if (noReg) return ''; const c = regCk ? `<label class="hsel"><input type="checkbox" class="hckr" ${checkedReg.has(r.workId) ? 'checked' : ''}></label>` : regSel ? '<label class="hsel hsp"><input type="checkbox" tabindex="-1"></label>' : ''; regCk = false; return c + h; };
     const doneLine = (cls, label, val, step) => item(`<span class="tg ${cls}">${label}</span>`, `<span class="tg g">${esc(val)} 登録済</span>`, `<button type="button" class="hfix" data-step="${step}">修正</button>`);
     if (dn.off && !ag.off) rows.push(doneLine('s-off', '①', dn.off, 'off'));
     if (r.noShow || ag.off) {
