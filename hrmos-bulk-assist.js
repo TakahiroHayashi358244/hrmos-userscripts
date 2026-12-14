@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.36.3（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.36.4（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.36.3'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.36.4'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1529,6 +1529,9 @@
   .hba-in .hc-c{min-width:180px}
   .hba-in select.hbk{width:180px !important;min-width:180px !important;box-sizing:border-box}
   .hba-in .hba-act{margin-left:auto;display:inline-flex;gap:6px;align-items:center;flex:0 0 auto;align-self:center}
+  /* 備考欄が狭い画面でもボタンが切れないよう、中身の幅に合わせて列を広げる（折り返さない） */
+  #editGraphTable td.cellMemo .hba-in{flex-wrap:nowrap !important;width:max-content;min-width:100%;box-sizing:border-box}
+  #editGraphTable th .hba-head{width:max-content;min-width:100%;box-sizing:border-box}
   .hba-in input.hba-bad{border-color:#e5484d !important;background:#fff1f1 !important}
   .hba-in button.hq,.hba-in button.hq:disabled{background:#e5e7eb !important;color:#6b7280 !important;border-color:#d1d5db !important;cursor:default !important;opacity:1}
   .hba-in .tg.hopen{cursor:pointer;user-select:none}
