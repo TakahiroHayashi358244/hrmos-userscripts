@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.37.3（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.37.4（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.37.3'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.37.4'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1115,8 +1115,9 @@
       try {
         res2 = await fetch(new URL(form.getAttribute('action'), location.origin), { method: 'POST', body: fd, credentials: 'include', signal: ctl.signal });
       } catch (er) {
-        if (er.name !== 'AbortError') throw er;
-        log(`${r.empNo} ${r.name}：送信の応答が遅いので、保存されたか確かめます`);
+        // 時間切れ・通信エラーでも、HRMOS側では保存されていることがあるので確かめる
+        if (er.name !== 'AbortError' && er.name !== 'TypeError') throw er;
+        log(`${r.empNo} ${r.name}：送信の応答がないので、保存されたか確かめます`);
         await sleep(3000);
         res2 = new Response('', { status: 200 });
       }
@@ -1979,7 +1980,16 @@
         r, edit: true, approve, e: {},
         run: async () => {
           if (S.dryRun) { log(`試行（送っていません）：${label}`); return 'dry'; }
-          const res2 = await fetch(new URL(form.getAttribute('action'), location.origin), { method: 'POST', body: fd, credentials: 'include' });
+          let res2;
+          try {
+            res2 = await fetch(new URL(form.getAttribute('action'), location.origin), { method: 'POST', body: fd, credentials: 'include' });
+          } catch (er) {
+            // 通信エラーでも保存されていることがあるので、修正画面を読み直して確かめる
+            if (er.name !== 'TypeError' && er.name !== 'AbortError') throw er;
+            log(`${r.empNo} ${r.name}：送信の応答がないので、保存されたか確かめます`);
+            await sleep(3000);
+            res2 = new Response('', { status: 200 });
+          }
           await confirmSaved(r, fd, res2, mode !== 'add');
           log(`完了：${label}`);
           return 'ok';
