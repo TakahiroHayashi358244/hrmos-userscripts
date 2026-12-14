@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.37.4（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.37.5（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.37.4'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.37.5'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1231,6 +1231,20 @@
     if (!opts.quick && !confirm(msg)) return;
     running = true; stopFlag = false; jobs.forEach((j) => busyIds.set(j.r.workId, !!j.approve)); render();
     let ok = 0, ng = 0, sent = 0;
+    // 1件目にかかった時間から、全体のおおよその時間を出す
+    const tStart = Date.now();
+    const showProg = (done) => {
+      let t = `処理中 ${done}/${jobs.length}`;
+      if (jobs.length > 1 && done > 0) {
+        const per = (Date.now() - tStart) / done;
+        const all = per * jobs.length, rest = per * (jobs.length - done);
+        const mn = (ms) => (ms < 60000 ? '1分以内' : `おおよそ${Math.round(ms / 60000)}分`);
+        t = `${jobs.length}件の処理に、${mn(all)}かかります（${done}/${jobs.length}・残り${rest < 60000 ? '1分以内' : '約' + Math.round(rest / 60000) + '分'}）`;
+      }
+      const c = $('#hba-foot .sub'); if (c) c.textContent = t;
+      const bs = document.getElementById('hba-barstat'); if (bs) bs.textContent = t;
+    };
+    showProg(0);
     for (let i = 0; i < jobs.length && !stopFlag; i++) {
       const j = jobs[i];
       try {
@@ -1257,8 +1271,7 @@
         if (j.fail) j.fail(e);
       }
       busyIds.delete(j.r.workId); renderOne(j.r);
-      const c = $('#hba-foot .sub'); if (c) c.textContent = `処理中 ${i + 1}/${jobs.length}`;
-      const bs = document.getElementById('hba-barstat'); if (bs) bs.textContent = `処理中 ${i + 1}/${jobs.length}`;
+      showProg(i + 1);
       if (i < jobs.length - 1 && !stopFlag) await sleep(S.waitAfterAction);
     }
     jobs.forEach((j) => busyIds.delete(j.r.workId));
