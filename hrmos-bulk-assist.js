@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.37.2（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.37.3（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.37.2'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.37.3'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1508,6 +1508,7 @@
   .hba-in{gap:3px !important}
   .hba-in label.hsel input{width:12px !important;height:12px !important}
   .hba-in label.hsel.hsp{visibility:hidden}
+  .hba-in .hc-err{grid-column:1/-1;width:0;min-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:16px;color:#b42318}
   .hba-in .tg.hbz{color:#64748b !important;background:#f1f5f9 !important}
   th .hba-head{gap:3px !important}
   th .hba-head .hg{gap:3px !important}
@@ -1585,7 +1586,9 @@
       return `<span class="tg g">${esc(doneNote[r.workId] || '処理済')}</span>`;
     }
     if (r.approved) return '';
-    const err = rowState[r.workId] === 'err' ? item(`<span class="tg w" title="${esc(errNote[r.workId] || '')}">失敗：${esc((errNote[r.workId] || 'ログ参照').slice(0, 40))}</span>`) : '';
+    // 失敗の表示は列の幅に影響させない（項目の並びを崩さない）
+    const errMsg = (m) => (/Failed to fetch|NetworkError|aborted/i.test(m || '') ? '通信できませんでした（時間切れの可能性）' : (m || 'ログ参照'));
+    const err = rowState[r.workId] === 'err' ? `<span class="hc-err" title="${esc(errNote[r.workId] || '')}">失敗：${esc(errMsg(errNote[r.workId]))}</span>` : '';
     const rows = [];
     const pe = pendingEdit(r);
     const pending = !!(pe.kubun || pe.brk || pe.end); // 出勤だけなら「登録」、ほかの修正もあれば「承認」
