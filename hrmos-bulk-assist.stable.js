@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.37.5（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.37.6（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.37.5'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.37.6'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1188,6 +1188,23 @@
   async function showApprovedCell(r, res) {
     const sp = document.getElementById(`work_${r.workId}`);
     if (res === 'dry') { if (sp) sp.innerHTML = '<a class="btn typeCancel" href="#" onclick="return false">承認取消</a>'; return; }
+    // まずその人の修正画面だけを読んで確かめる（一覧を読み直すより軽い）
+    if (r.editUrl) {
+      try {
+        const d = new DOMParser().parseFromString(await (await fetch(r.editUrl, { credentials: 'include' })).text(), 'text/html');
+        const fm = d.getElementById('work_form');
+        if (fm) {
+          const st = fm.querySelector('[name="work[status]"]');
+          const cancel = fm.querySelector('[id*="cancel_approved"], [name*="cancel_approved"]');
+          if ((st && st.value === '3') || cancel) {
+            if (sp) sp.innerHTML = `<a class="btn typeCancel" href="${esc(r.editUrl)}">承認取消</a>`;
+            return;
+          }
+          throw new Error('承認済みに変わったことを確認できませんでした');
+        }
+      } catch (e) { if (/確認できませんでした/.test(e.message)) throw e; }
+    }
+    // 修正画面が読めないときだけ、一覧を読み直して確かめる
     const pages = [r.page || 1];
     for (let p = 1; p <= (pagesInfo.total || 1); p++) if (!pages.includes(p)) pages.push(p);
     for (const p of pages) {
