@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.36.4（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.36.6（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.36.4'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.36.6'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1525,13 +1525,16 @@
   .hba-in .hba-l{flex-wrap:nowrap !important;align-items:center}
   .hba-in .hba-grid{display:grid;grid-template-columns:max-content max-content max-content;gap:4px 6px;align-items:center}
   .hba-in .hc-l,.hba-in .hc-c,.hba-in .hc-b{display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
-  .hba-in .hc-l{min-width:9.5em}
-  .hba-in .hc-c{min-width:180px}
-  .hba-in select.hbk{width:180px !important;min-width:180px !important;box-sizing:border-box}
+  .hba-in .hc-l{min-width:5.5em}
+  .hba-in .hc-c{min-width:150px}
+  .hba-in select.hbk{width:150px !important;min-width:150px !important;box-sizing:border-box}
   .hba-in .hba-act{margin-left:auto;display:inline-flex;gap:6px;align-items:center;flex:0 0 auto;align-self:center}
   /* 備考欄が狭い画面でもボタンが切れないよう、中身の幅に合わせて列を広げる（折り返さない） */
   #editGraphTable td.cellMemo .hba-in{flex-wrap:nowrap !important;width:max-content;min-width:100%;box-sizing:border-box}
-  #editGraphTable th .hba-head{width:max-content;min-width:100%;box-sizing:border-box}
+  /* 見出しのボタンは、幅が足りなければ2段にする（登録の組が上、承認の組が下） */
+  #editGraphTable th .hba-head{flex-wrap:wrap !important;row-gap:4px}
+  #editGraphTable th .hba-head .hg{flex:0 0 auto}
+  th .hba-head button{padding:0 8px !important}
   .hba-in input.hba-bad{border-color:#e5484d !important;background:#fff1f1 !important}
   .hba-in button.hq,.hba-in button.hq:disabled{background:#e5e7eb !important;color:#6b7280 !important;border-color:#d1d5db !important;cursor:default !important;opacity:1}
   .hba-in .tg.hopen{cursor:pointer;user-select:none}
@@ -1577,34 +1580,34 @@
     let regCk = regSel;
     const regBtn = (h) => { if (noReg) return ''; const c = regCk ? `<label class="hsel"><input type="checkbox" class="hckr" ${checkedReg.has(r.workId) ? 'checked' : ''}></label>` : ''; regCk = false; return c + h; };
     const doneLine = (cls, label, val, step) => item(`<span class="tg ${cls}">${label}</span>`, `<span class="tg g">${esc(val)} 登録済</span>`, `<button type="button" class="hfix" data-step="${step}">修正</button>`);
-    if (dn.off && !ag.off) rows.push(doneLine('s-off', '① 休み', dn.off, 'off'));
+    if (dn.off && !ag.off) rows.push(doneLine('s-off', '①', dn.off, 'off'));
     if (r.noShow || ag.off) {
-      rows.push(item('<span class="tg s-off need">① 休み 打刻なし</span>',
+      rows.push(item('<span class="tg s-off need" title="休み（打刻なし）">①</span>',
         `<select class="hkb">${OFF_KINDS.map((k) => `<option ${offVal(r) === k ? 'selected' : ''}>${k}</option>`).join('')}</select>${isTodayPage ? '<span class="why">当日：出勤前の可能性</span>' : ''}`,
         regBtn('<button type="button" class="hsave" data-step="off">登録</button>')));
     }
-    if (dn.start && !ag.start) rows.push(doneLine('s-start', '② 出勤', dn.start, 'start'));
+    if (dn.start && !ag.start) rows.push(doneLine('s-start', '②', dn.start, 'start'));
     if (r.needStart || ag.start) {
       const pr = r.startProp || {};
       const why = edits[r.workId] && edits[r.workId].start ? '手入力' : pr.why || '';
-      rows.push(item(`<span class="tg s-start">② 出勤 ${esc(r.startReg || '空')} →</span>`,
+      rows.push(item(`<span class="tg s-start" title="出勤">② ${esc(r.startReg || '空')}→</span>`,
         `<input class="t hps" value="${esc(startVal(r))}"><span class="why">${esc(why)}</span>`,
         regBtn('<button type="button" class="hstsave">登録</button>')));
     }
-    if (dn.brk && !ag.brk) rows.push(doneLine('s-brk', '③ 休憩', dn.brk, 'brk'));
+    if (dn.brk && !ag.brk) rows.push(doneLine('s-brk', '③', dn.brk, 'brk'));
     if (r.brk) {
       const v = brkVal(r);
       const t = r.brk.times || ['', ''];
       if (r.brk.check) {
         // 要確認：修正画面の入力欄をこの画面の上に出して直す
-        rows.push(item(`<span class="tg s-brk need">③ 休憩 ${esc(r.rest || '0:00')}</span>`,
+        rows.push(item(`<span class="tg s-brk need" title="休憩">③ ${esc(r.rest || '0:00')}</span>`,
           `<select class="hbk">
           <option value="none" ${v === 'none' ? 'selected' : ''}>休憩なし</option>
           ${t[0] ? `<option value="full" ${v === 'full' ? 'selected' : ''}>1時間（${t[0]}〜${t[1]}）</option>` : ''}
           <option value="keep" ${v === 'keep' ? 'selected' : ''}>そのまま（確認済み）</option></select><span class="why">${esc(r.brk.why)}</span>`,
           regBtn('<button type="button" class="hsave" data-step="brk">登録</button>')));
       } else {
-        rows.push(item(`<span class="tg s-brk">③ 休憩 ${esc(r.rest || '0:00')} →</span>`,
+        rows.push(item(`<span class="tg s-brk" title="休憩">③ ${esc(r.rest || '0:00')}→</span>`,
           `<select class="hbk">
           ${v === '' ? '<option value="" selected>選んでください</option>' : ''}
           <option value="keep" ${v === 'keep' ? 'selected' : ''}>そのまま（確認済み）</option>
@@ -1613,9 +1616,9 @@
           regBtn('<button type="button" class="hsave" data-step="brk">登録</button>')));
       }
     }
-    if (dn.end && !ag.end) rows.push(doneLine('s-end', '④ 退勤', dn.end, 'end'));
+    if (dn.end && !ag.end) rows.push(doneLine('s-end', '④', dn.end, 'end'));
     if (r.endFix || ag.end) {
-      rows.push(item(`<span class="tg s-end ${r.endFix && !r.endFix.auto ? 'need' : ''}">④ 退勤</span>`,
+      rows.push(item(`<span class="tg s-end ${r.endFix && !r.endFix.auto ? 'need' : ''}" title="退勤">④</span>`,
         `<input class="t hpe" placeholder="--:--" value="${esc(endVal(r))}"><span class="why">${esc(r.endFix ? r.endFix.why : '修正')}</span>`,
         regBtn('<button type="button" class="hsave" data-step="end">登録</button>')));
     }
@@ -1698,6 +1701,9 @@
       const act = shown('#editGraphTable .hba-act button')[0];
       const g = box.querySelector('.hg-reg'), ga = box.querySelector('.hg-app');
       const room = () => Math.max(0, (th.clientWidth - 16) - g.offsetWidth - ga.offsetWidth - 6);
+      // 1段に入らないときは2段にして、どちらの組も右に寄せる
+      if ((th.clientWidth - 16) < g.offsetWidth + ga.offsetWidth + 6) { g.style.marginRight = '0'; g.style.marginLeft = 'auto'; box.style.marginRight = '0'; return; }
+      g.style.marginRight = '';
       let mr = 0;
       if (act) {
         const cur = parseFloat(box.style.marginRight) || 0;
