@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.31.7（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.36.1（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,10 +6,11 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.31.7'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.36.1'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
+    penPopup: false,        // 鉛筆を押したら修正画面を小窓で開く
     waitAfterAction: 1500,  // 1件ごとの待ち時間(ms)
     timeoutMs: 30000,       // 1件の最大待ち(ms)
     lateToleranceMin: 5,    // 予定より何分遅い打刻を「遅れ」とするか
@@ -65,10 +66,24 @@
 
   /* ================= 表の読み取り ================= */
   const tm = (td, k) => txt(td?.querySelector(k)).replace(/^翌\s*/, '');
+  /* ---- 対象外の人（雇用形態が管理監督者）---- */
+  // 絞り込み欄の「雇用形態」で管理監督者を選んだ一覧を読み、その人たちの社員番号を覚えておく
+  const LS_MGR = 'hba_mgr_v1';
+  const MGR_SET = new Set((() => { try { return JSON.parse(localStorage.getItem(LS_MGR) || '[]'); } catch (e) { return []; } })());
+  const isMgr = (no) => !!no && MGR_SET.has(no);
+  let mgrTrs = [];             // 今の表にいる対象外の人の行
+  const mgrFilter = () => {
+    for (const sel of document.querySelectorAll('select')) {
+      const o = [...sel.options].find((x) => /管理監督者/.test(x.textContent || ''));
+      if (o && sel.name) return { [sel.name]: o.value };
+    }
+    return null;
+  };
   function readRows(root = document, live = true, page = 1) {
     const table = root.getElementById('editGraphTable');
     if (!table) return [];
     const rows = [];
+    if (live) mgrTrs = [];
     const headTr = [...table.querySelectorAll('tr')].find((tr) => tr.querySelector('th') && /休憩時間/.test(tr.textContent));
     const restIdx = headTr ? [...headTr.children].findIndex((th) => norm(th.textContent).startsWith('休憩時間')) : -1;
     table.querySelectorAll('tr').forEach((tr) => {
@@ -82,7 +97,9 @@
       const st = tr.querySelector('td.cellTime01');
       const en = tr.querySelector('td.cellTime02');
       const btnTd = tr.querySelector('td.cellBtn');
+      const no = (nameTd.childNodes[0]?.textContent || '').trim();
       rows.push({
+        mgr: isMgr(no),   // 管理監督者：直す・承認するのはほかの人と同じ。サマリの数には入れない
         tr: live ? tr : null, workId,
         empNo: (nameTd.childNodes[0]?.textContent || '').trim(),
         name: txt(nameTd.querySelector('a')),
@@ -281,20 +298,10 @@
       const d = new Date(d0); d.setDate(d.getDate() - i);
       const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       if (learnedDays.has(ds)) { skipped++; continue; }
-      const u = new URL(location.href);
-      u.pathname = u.pathname.replace(/bulk_approvals\/\d{4}-\d{2}-\d{2}/, 'bulk_approvals/' + ds);
-      u.searchParams.delete('page');
       try {
         setStatus(`学習中 ${ds.slice(5).replace('-', '/')}（${i}/${S.learnDays}日）`);
-        const doc = new DOMParser().parseFromString(await (await fetch(u.toString(), { credentials: 'include' })).text(), 'text/html');
-        total += learnFrom(readRows(doc, false), ds);
-        const pc = pageCount(doc);
-        for (let p = 2; p <= pc; p++) {
-          u.searchParams.set('page', String(p));
-          await sleep(300);
-          const d2 = new DOMParser().parseFromString(await (await fetch(u.toString(), { credentials: 'include' })).text(), 'text/html');
-          total += learnFrom(readRows(d2, false), ds);
-        }
+        // 学習に使うのは承認済みの人だけなので、承認済みに絞って1ページ500人で読む
+        total += learnFrom(await fetchDayRows(ds, { works_status: '3' }), ds);
         read++;
         if (i > 2) { learnedDays.add(ds); saveLearned(); }
       } catch (e) { log(`${ds} の読み込みに失敗：${e.message}`); }
@@ -319,8 +326,53 @@
     if (page) u.searchParams.set('page', String(page));
     return u.toString();
   };
+  // 一覧を条件付きで読む。失敗したら少し待って2回までやり直す
+  async function fetchDoc(url) {
+    for (let k = 0; ; k++) {
+      try {
+        const res = await fetch(url, { credentials: 'include' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return new DOMParser().parseFromString(await res.text(), 'text/html');
+      } catch (e) { if (k >= 2) throw e; await sleep(1500 * (k + 1)); }
+    }
+  }
+  const dayQuery = (ds, params, page) => { const u = new URL(dayUrl(ds, page)); Object.entries(params).forEach(([k, v]) => u.searchParams.set(k, v)); return u.toString(); };
+  const maxPageOf = (doc) => {
+    let m = 1;
+    doc.querySelectorAll('a[href*="page="]').forEach((a) => { const n = parseInt(new URL(a.getAttribute('href'), location.origin).searchParams.get('page'), 10); if (n > m && n < 100000) m = n; });
+    return m;
+  };
+  // その日の一覧を、1ページ500人で、申請状況などの条件を付けて全部読む
+  async function fetchDayRows(ds, params) {
+    const q = Object.assign({ per: '500' }, params);
+    const doc = await fetchDoc(dayQuery(ds, q));
+    let rows = readDay(doc, ds);
+    const pc = maxPageOf(doc);
+    for (let p = 2; p <= pc; p++) { await sleep(300); rows = rows.concat(readDay(await fetchDoc(dayQuery(ds, q, p)), ds)); }
+    return rows;
+  }
+  // その日の全員の人数：1ページ1人で読み、ページ数を人数として使う（軽い）
+  async function countDayTotal(ds, extra) {
+    const doc = await fetchDoc(dayQuery(ds, Object.assign({ per: '1', works_status: '' }, extra || {})));
+    return doc.querySelector('#editGraphTable td.cellName') ? maxPageOf(doc) : 0;
+  }
+  // 管理監督者の社員番号を読み直す（今開いている日の一覧から）。増えたら true
+  async function refreshMgr() {
+    const mf = mgrFilter();
+    if (!mf || !pageDate) return false;
+    const q = Object.assign({ per: '500', works_status: '' }, mf);
+    const before = MGR_SET.size;
+    const take = (doc) => doc.querySelectorAll('#editGraphTable td.cellName').forEach((td) => { const no = (td.childNodes[0]?.textContent || '').trim(); if (no) MGR_SET.add(no); });
+    const doc = await fetchDoc(dayQuery(pageDate, q));
+    take(doc);
+    const pc = maxPageOf(doc);
+    for (let p = 2; p <= pc; p++) { await sleep(300); take(await fetchDoc(dayQuery(pageDate, q, p))); }
+    if (MGR_SET.size !== before) { localStorage.setItem(LS_MGR, JSON.stringify([...MGR_SET])); return true; }
+    return false;
+  }
   // 日ごとの数：帯と同じ①〜⑤・承認済と、未承認（承認していない人）
-  const countRows = (rows, live = false) => {
+  const countRows = (rows0, live = false) => {
+    const rows = rows0.filter((r) => !r.mgr);
     const nd = (r) => !live || rowState[r.workId] !== 'done';
     const ap = (r) => r.approved || (live && approvedNow.has(r.workId));
     // 人数と一緒に、対象者の名前も残す（サマリで数字にカーソルを合わせると出す）
@@ -369,20 +421,20 @@
         if (!pendScanning) break;
         const ds = need[i];
         setStatus(`未承認を確認中 ${ds.slice(5).replace('-', '/')}（${i + 1}/${need.length}日）`);
-        let rows;
-        if (ds === pageDate) rows = null;
+        let c;
+        if (ds === pageDate) c = countRows(ROWS, true);
         else {
-          const doc = new DOMParser().parseFromString(await (await fetch(dayUrl(ds), { credentials: 'include' })).text(), 'text/html');
-          rows = readDay(doc, ds);
-          const pc = pageCount(doc);
-          for (let p = 2; p <= pc; p++) {
-            await sleep(300);
-            const d2 = new DOMParser().parseFromString(await (await fetch(dayUrl(ds, p), { credentials: 'include' })).text(), 'text/html');
-            rows = rows.concat(readDay(d2, ds));
-          }
-          await sleep(300);
+          // 承認されていない人（未申請・申請中）だけを読む。承認済は人数だけ数える
+          const r1 = await fetchDayRows(ds, { works_status: '1' }); await sleep(300);
+          const r2 = await fetchDayRows(ds, { works_status: '2' }); await sleep(300);
+          const total = await countDayTotal(ds); await sleep(300);
+          // 対象外の人（管理監督者）は承認済の数にも入れない
+          const mf = mgrFilter();
+          const mgrN = mf ? await countDayTotal(ds, mf) : 0; if (mf) await sleep(300);
+          c = countRows(r1.concat(r2));
+          c.done = Math.max(0, total - mgrN - c.n); c.nm.done = [];
         }
-        PEND = { at: Date.now(), days: Object.assign({}, PEND.days, { [ds]: rows ? countRows(rows) : countRows(ROWS, true) }) }; savePend(); drawDays();
+        PEND = { at: Date.now(), days: Object.assign({}, PEND.days, { [ds]: c }) }; savePend(); drawDays();
       }
       // 範囲外になった古い日は消す
       const keep = new Set(all);
@@ -481,6 +533,9 @@
     e && e.brk === 'none' && '休憩なし',
     e && e.end && `退勤 ${e.end}`,
   ].filter(Boolean).join(' ');
+  // 出勤時刻の変更が残っている行：まだ退勤していなければ登録だけ（事前の変更）、退勤済みなら登録して承認
+  const finished = (r) => !!(r.endReg || r.endPunch) && !r.working;
+  const startOnlyReg = (r) => !!pendingEdit(r).start && !finished(r);
   function stepJob(r, step, approve) {
     const e = pendingEdit(r, step);
     if (!hasPending(e) && !approve) return null;
@@ -714,6 +769,9 @@
   let ROWS = [];
   const checked = new Set();   // workId
   const chkStart = new Set();  // ② 出勤：「変更 ◯」にチェックした人
+  const checkedReg = new Set(); // 登録だけの人のチェック（workId）
+  const preSel = new Set();    // 最初からチェックを付けた人（項目ごとの［登録］は出さない）
+  const fixCount = (r) => [r.noShow, r.needStart, r.brk, r.endFix].filter(Boolean).length;
   const edits = {};            // workId -> {kubun,start,end}（ユーザーが触った値）
   const itemDone = {};         // workId -> {off,start,brk,end}：登録済みの項目（行は閉じずに残す）
   const again = {};            // workId -> {off,start,brk,end}：［修正］で入力し直している項目
@@ -731,7 +789,8 @@
   function render() {
     ROWS = allRows();
     // 初回は対象になる行にチェックを付けておく
-    ROWS.filter((r) => (r.ready || (r.brk && r.brk.need) || (r.endFix && r.endFix.auto) || (r.noShow && !isTodayPage)) && !(r.workId in rowState) && !checked.has('_init_' + r.workId)).forEach((r) => { checked.add(r.workId); checked.add('_init_' + r.workId); });
+    // 直す所が2つ以上ある人はチェックしない（1人ずつ確認する）
+    ROWS.filter((r) => (r.ready || (r.brk && r.brk.need) || (r.endFix && r.endFix.auto) || r.noShow) && fixCount(r) <= 1 && !(r.workId in rowState) && !checked.has('_init_' + r.workId)).forEach((r) => { checked.add(r.workId); checked.add('_init_' + r.workId); preSel.add(r.workId); });
     renderInline();
     applyFilter();
     renderBar();
@@ -766,7 +825,7 @@
         <div class="sm-left ${PEND.at ? (left ? 'ng' : 'ok') : ''}"><span>当日以外の未承認</span><b>${PEND.at ? left : '-'}</b><span>件</span></div>
         <span class="sm-at">${pendScanning ? esc(statusText) : atTxt}</span>
       </div>
-      ${pendAsk && !pendScanning ? (() => { const t = pendTargets(false); return `<div class="sm-ask">${t.need.length}日分を読み込みます。${t.need.length > 3 ? 'HRMOSが重いと数分かかります。' : ''}<span><button type="button" class="p sm-go">実行</button>${t.need.length < t.all.length ? `<button type="button" class="sm-all">全部（${t.all.length}日）</button>` : ''}<button type="button" class="sm-no">やめる</button></span></div>`; })() : ''}
+      ${pendAsk && !pendScanning ? (() => { const t = pendTargets(false); return `<div class="sm-ask">${t.need.length}日分を読み込みます。${t.need.length > 3 ? 'HRMOSが重いと数分かかります。' : ''}<span><button type="button" class="p sm-go" title="まだ読んでいない日・未承認が残っていた日・昨日と今日だけを読み直します（${t.need.length}日分）">更新</button>${t.need.length < t.all.length ? `<button type="button" class="sm-all" title="さかのぼる日数の${t.all.length}日分をすべて読み直します。過去の日の承認取消などもこれで反映されます">全て読込</button>` : ''}<button type="button" class="sm-no">やめる</button></span></div>`; })() : ''}
       ${list.length ? `<table class="sm-tbl"><thead><tr><th>日付</th>${SM_COLS.map(([, l, c]) => `<th class="${c}">${l}</th>`).join('')}</tr></thead><tbody>
         ${list.map(([ds, c]) => {
           const d = new Date(ds + 'T00:00:00');
@@ -1380,7 +1439,12 @@
   .hba-in label.hba-r{height:auto;display:flex;flex-direction:column}
   .hba-in input.hrsv,.hba-in input.hround{flex:0 0 auto;min-width:15px;min-height:15px}
   .hba-in label.hsel input{width:14px;height:14px;margin:0}
-  th .hba-head{display:flex;gap:6px;justify-content:center;margin-top:4px}
+  th .hba-head{display:flex;gap:6px;justify-content:flex-end;margin-top:4px}
+  th .hba-head .hg{display:inline-flex;gap:6px}
+  th .hba-head .hg-reg{margin-right:auto}
+  th .hba-head button:disabled{opacity:.45;cursor:default}
+  th .hba-head button.hsreg,.hba-in button.hstsave,.hba-in button.hsave{background:#fde8d2 !important;border-color:#f3b77d !important;color:#8a4508 !important}
+  th .hba-head button.hsreg:hover:not(:disabled),.hba-in button.hstsave:hover:not(:disabled),.hba-in button.hsave:hover:not(:disabled){background:#fbd9b6 !important}
   th .hba-head button{font-size:12px;height:24px;padding:0 10px;border:1px solid #cbd5e1;border-radius:4px;background:#fff;cursor:pointer;font-weight:normal;white-space:nowrap}
   th .hba-head button.p{background:#2f6fde;border-color:#2f6fde;color:#fff}
   .hba-in input[type=checkbox]:not(.hrsv){width:12px;height:12px;margin:0}
@@ -1450,16 +1514,21 @@
   .hba-in .hba-l{flex-wrap:nowrap !important;align-items:center}
   .hba-in .hba-grid{display:grid;grid-template-columns:max-content max-content max-content;gap:4px 6px;align-items:center}
   .hba-in .hc-l,.hba-in .hc-c,.hba-in .hc-b{display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
+  .hba-in .hc-l{min-width:9.5em}
+  .hba-in .hc-c{min-width:180px}
+  .hba-in select.hbk{width:180px !important;min-width:180px !important;box-sizing:border-box}
   .hba-in .hba-act{margin-left:auto;display:inline-flex;gap:6px;align-items:center;flex:0 0 auto;align-self:center}
   .hba-in input.hba-bad{border-color:#e5484d !important;background:#fff1f1 !important}
   .hba-in button.hq,.hba-in button.hq:disabled{background:#e5e7eb !important;color:#6b7280 !important;border-color:#d1d5db !important;cursor:default !important;opacity:1}
   .hba-in .tg.hopen{cursor:pointer;user-select:none}
+  .hba-pen{position:absolute;left:0;bottom:calc(100% + 6px);display:flex;align-items:center;gap:4px;font-size:12px;font-weight:normal;color:#475569;white-space:nowrap;cursor:pointer;z-index:1}
+  .hba-pen input{-webkit-appearance:checkbox !important;appearance:auto !important;display:inline-block !important;position:static !important;opacity:1 !important;visibility:visible !important;width:16px !important;height:16px !important;margin:0 !important;clip:auto !important;pointer-events:auto !important}
   .hba-in .tg.hopen:hover{box-shadow:inset 0 0 0 1px currentColor;filter:brightness(.97)}
   `;
   document.head.appendChild(inStyle);
   toggle.style.display = 'none';
 
-  const ckBox = (r, text = '選択') => `<label class="hsel"><input type="checkbox" class="hck" ${checked.has(r.workId) ? 'checked' : ''}>${text}</label>`;
+  const ckBox = (r, text = '') => `<label class="hsel"><input type="checkbox" class="hck" ${checked.has(r.workId) ? 'checked' : ''}>${text}</label>`;
   // 「選択」を付けられる行：直す内容がある、または承認できる、まだ承認していない人
   // 申請待ちでも、当日以外で直す所が残っていなければ、修正画面の［承認する］と同じ方法で承認できる
   const isWaitApprovable = (r) => !r.approved && rowState[r.workId] !== 'done' && !r.canApprove && !isTodayPage && !!r.editUrl &&
@@ -1486,12 +1555,19 @@
     const pending = !!(pe.kubun || pe.brk || pe.end); // 出勤だけなら「登録」、ほかの修正もあれば「承認」
     const dn = itemDone[r.workId] || {};
     const ag = again[r.workId] || {};
+    // 退勤済みの人・最初からチェックを付けた人は、項目ごとの［登録］を出さない（右側のボタンでまとめて行う）
+    // 直す所が1つだけなら右側のボタンと同じ動きになるので出さない
+    const noReg = !startOnlyReg(r) && (finished(r) || preSel.has(r.workId) || r.noShow || fixCount(r) <= 1);
+    // 登録だけの人は、最初の［登録］の左に登録用のチェックを置く
+    const regSel = startOnlyReg(r) && isSelectable(r);
+    let regCk = regSel;
+    const regBtn = (h) => { if (noReg) return ''; const c = regCk ? `<label class="hsel"><input type="checkbox" class="hckr" ${checkedReg.has(r.workId) ? 'checked' : ''}></label>` : ''; regCk = false; return c + h; };
     const doneLine = (cls, label, val, step) => item(`<span class="tg ${cls}">${label}</span>`, `<span class="tg g">${esc(val)} 登録済</span>`, `<button type="button" class="hfix" data-step="${step}">修正</button>`);
     if (dn.off && !ag.off) rows.push(doneLine('s-off', '① 休み', dn.off, 'off'));
     if (r.noShow || ag.off) {
       rows.push(item('<span class="tg s-off need">① 休み 打刻なし</span>',
         `<select class="hkb">${OFF_KINDS.map((k) => `<option ${offVal(r) === k ? 'selected' : ''}>${k}</option>`).join('')}</select>${isTodayPage ? '<span class="why">当日：出勤前の可能性</span>' : ''}`,
-        '<button type="button" class="hsave" data-step="off">登録</button>'));
+        regBtn('<button type="button" class="hsave" data-step="off">登録</button>')));
     }
     if (dn.start && !ag.start) rows.push(doneLine('s-start', '② 出勤', dn.start, 'start'));
     if (r.needStart || ag.start) {
@@ -1499,7 +1575,7 @@
       const why = edits[r.workId] && edits[r.workId].start ? '手入力' : pr.why || '';
       rows.push(item(`<span class="tg s-start">② 出勤 ${esc(r.startReg || '空')} →</span>`,
         `<input class="t hps" value="${esc(startVal(r))}"><span class="why">${esc(why)}</span>`,
-        '<button type="button" class="hstsave">登録</button>'));
+        regBtn('<button type="button" class="hstsave">登録</button>')));
     }
     if (dn.brk && !ag.brk) rows.push(doneLine('s-brk', '③ 休憩', dn.brk, 'brk'));
     if (r.brk) {
@@ -1512,7 +1588,7 @@
           <option value="none" ${v === 'none' ? 'selected' : ''}>休憩なし</option>
           ${t[0] ? `<option value="full" ${v === 'full' ? 'selected' : ''}>1時間（${t[0]}〜${t[1]}）</option>` : ''}
           <option value="keep" ${v === 'keep' ? 'selected' : ''}>そのまま（確認済み）</option></select><span class="why">${esc(r.brk.why)}</span>`,
-          '<button type="button" class="hsave" data-step="brk">登録</button>'));
+          regBtn('<button type="button" class="hsave" data-step="brk">登録</button>')));
       } else {
         rows.push(item(`<span class="tg s-brk">③ 休憩 ${esc(r.rest || '0:00')} →</span>`,
           `<select class="hbk">
@@ -1520,14 +1596,14 @@
           <option value="keep" ${v === 'keep' ? 'selected' : ''}>そのまま（確認済み）</option>
           <option value="full" ${v === 'full' ? 'selected' : ''}>1時間${t[0] ? `（${r.brk.night ? '翌 ' : ''}${t[0]}〜${t[1]}）` : ''}</option>
           <option value="none" ${v === 'none' ? 'selected' : ''}>なし</option></select><span class="why">${esc(r.brk.why)}</span>`,
-          '<button type="button" class="hsave" data-step="brk">登録</button>'));
+          regBtn('<button type="button" class="hsave" data-step="brk">登録</button>')));
       }
     }
     if (dn.end && !ag.end) rows.push(doneLine('s-end', '④ 退勤', dn.end, 'end'));
     if (r.endFix || ag.end) {
       rows.push(item(`<span class="tg s-end ${r.endFix && !r.endFix.auto ? 'need' : ''}">④ 退勤</span>`,
         `<input class="t hpe" placeholder="--:--" value="${esc(endVal(r))}"><span class="why">${esc(r.endFix ? r.endFix.why : '修正')}</span>`,
-        '<button type="button" class="hsave" data-step="end">登録</button>'));
+        regBtn('<button type="button" class="hsave" data-step="end">登録</button>')));
     }
     if (fixBusy[r.workId]) rows.push(item('<span class="tg n">修正画面</span>', `<span class="tg n">${esc(fixBusy[r.workId].replace(/する$/, ''))}中</span>`));
     else if (dn.fix) rows.push(item('<span class="tg n">修正画面</span>', '<span class="tg g">登録済</span>', '<button type="button" class="hedit">修正</button>'));
@@ -1536,7 +1612,10 @@
       // 承認ボタン：直す内容が残っていても、すべて登録済でも、承認できる状態なら右端に出す
       const canGo = !fixBusy[r.workId] && (pending || r.ready || (isSelectable(r) && !blockReason(r)));
       const waitGo = !fixBusy[r.workId] && !r.canApprove && !isTodayPage && r.editUrl && !blockReason(r) && !r.needStart && !r.noShow;
-      const act = `${isSelectable(r) ? ckBox(r) : ''}${canGo && r.canApprove ? '<button type="button" class="p hsa">承認</button>' : waitGo ? '<button type="button" class="p hwa">承認</button>' : canGo ? '<button type="button" class="p hsa">承認</button>' : ''}`;
+      // 出勤時刻を変えるときは登録だけ（承認はしない）
+      // 登録だけの人は、左の［登録］で行う。右側にはチェックだけ出す
+      const regOnly = startOnlyReg(r);
+      const act = `${isSelectable(r) && !regOnly ? ckBox(r) : ''}${regOnly ? '' : canGo && r.canApprove ? '<button type="button" class="p hsa">承認</button>' : waitGo ? '<button type="button" class="p hwa">承認</button>' : canGo ? '<button type="button" class="p hsa">承認</button>' : ''}`;
       return `<span class="hba-grid">${err}${rows.join('')}</span>${act ? `<span class="hba-act">${act}</span>` : ''}`;
     }
     if (r.ready) return `<span class="hba-grid">${err}${item('<span class="tg s-ok">⑤ 承認できます</span>')}</span><span class="hba-act">${ckBox(r)}<button type="button" class="p hsa">承認</button></span>`;
@@ -1552,32 +1631,71 @@
   function renderHead() {
     const table = document.getElementById('editGraphTable');
     if (!table) return;
+    // 日付の見出しに「鉛筆ポップアップ」のチェックを置く
+    const dth = [...table.querySelectorAll('th')].find((h) => norm(h.textContent).startsWith('日付'));
+    if (dth && !dth.querySelector('.hba-pen')) {
+      const lb = document.createElement('label');
+      lb.className = 'hba-pen';
+      lb.innerHTML = '<input type="checkbox">鉛筆ポップアップ';
+      // 見出しの中だと切れるので、日付の枠のすぐ上に浮かせる
+      if (getComputedStyle(dth).position === 'static') dth.style.position = 'relative';
+      dth.appendChild(lb);
+      const cb = lb.querySelector('input');
+      cb.checked = !!S.penPopup;
+      cb.onchange = () => { S.penPopup = cb.checked; saveSettings(); };
+    }
     const th = [...table.querySelectorAll('th')].find((h) => norm(h.textContent).startsWith('備考'));
     if (!th) return;
     let box = th.querySelector('.hba-head');
-    if (!box) {
+    if (!box || !box.querySelector('.hg-reg')) {
+      if (box) box.remove();
       box = document.createElement('div');
       box.className = 'hba-head';
-      box.innerHTML = '<button type="button" class="hsall">全て選択</button><button type="button" class="p hsapp">選択を承認</button>';
+      box.innerHTML = '<span class="hg hg-reg"><button type="button" class="hsall-r">全て選択</button><button type="button" class="p hsreg">選択を登録</button></span>' +
+        '<span class="hg hg-app"><button type="button" class="hsall">全て選択</button><button type="button" class="p hsapp">選択を承認</button></span>';
       th.appendChild(box);
     }
+    // 登録だけの人（左の［登録］）と、承認する人（右の［承認］）で、チェックも全て選択も分ける
     const vis = ROWS.filter((r) => r.live && r.tr && r.tr.style.display !== 'none' && isSelectable(r));
-    const allOn = vis.length && vis.every((r) => checked.has(r.workId));
-    box.querySelector('.hsall').textContent = allOn ? '選択を外す' : '全て選択';
-    box.querySelector('.hsall').onclick = () => { vis.forEach((r) => (allOn ? checked.delete(r.workId) : checked.add(r.workId))); render(); };
-    const ap = box.querySelector('.hsapp');
-    if (rowFilter === 'hb-start') {
-      // ② 出勤：出勤時刻を直して一時保存する（承認はしない）
-      const tg = ROWS.filter((r) => inView(r) && checked.has(r.workId) && r.needStart && rowState[r.workId] !== 'done');
-      ap.textContent = tg.length ? `選択を登録（${tg.length}）` : '選択を登録';
-      ap.disabled = !tg.length || running;
-      ap.onclick = () => runJobs(tg.map((r) => stepJob(r, 'start', false)).filter(Boolean), '出勤時刻の保存');
-      return;
-    }
-    const n = ROWS.filter((r) => inView(r) && checked.has(r.workId) && isSelectable(r)).length;
-    ap.textContent = n ? `選択を承認（${n}）` : '選択を承認';
-    ap.disabled = !n || running;
+    const visR = vis.filter((r) => startOnlyReg(r)), visA = vis.filter((r) => !startOnlyReg(r));
+    const allA = visA.length && visA.every((r) => checked.has(r.workId));
+    const allR = visR.length && visR.every((r) => checkedReg.has(r.workId));
+    const sa = box.querySelector('.hsall'), sr = box.querySelector('.hsall-r');
+    sa.textContent = allA ? '選択解除' : '全て選択'; sa.disabled = !visA.length;
+    sa.onclick = () => { visA.forEach((r) => (allA ? checked.delete(r.workId) : checked.add(r.workId))); render(); };
+    sr.textContent = allR ? '選択解除' : '全て選択'; sr.disabled = !visR.length;
+    sr.onclick = () => { visR.forEach((r) => (allR ? checkedReg.delete(r.workId) : checkedReg.add(r.workId))); render(); };
+    const ap = box.querySelector('.hsapp'), rg = box.querySelector('.hsreg');
+    // 右の組は行の右側の［承認］の右端に、左の組は行の左の［登録］の右端にそろえる
+    requestAnimationFrame(() => {
+      const shown = (sel) => [...document.querySelectorAll(sel)].filter((a) => a.offsetParent);
+      const acts = shown('#editGraphTable .hba-act');
+      const act = acts.find((a) => a.querySelector('button')) || acts[0];
+      if (act) {
+        const cur = parseFloat(box.style.marginRight) || 0;
+        const d = box.getBoundingClientRect().right - act.getBoundingClientRect().right;
+        if (Math.abs(d) > 0.5) box.style.marginRight = `${Math.max(0, cur + d)}px`;
+      }
+      const g = box.querySelector('.hg-reg');
+      const rb = shown('#editGraphTable .hc-b button.hstsave, #editGraphTable .hc-b button.hsave')[0];
+      if (rb) {
+        const cur = parseFloat(g.style.marginLeft) || 0;
+        const d = rb.getBoundingClientRect().right - g.getBoundingClientRect().right;
+        if (Math.abs(d) > 0.5) g.style.marginLeft = `${Math.max(0, cur + d)}px`;
+      }
+    });
+    const nr = visR.filter((r) => checkedReg.has(r.workId)).length;
+    const na = visA.filter((r) => checked.has(r.workId)).length;
+    rg.textContent = '選択を登録';
+    rg.disabled = !nr || running;
+    rg.onclick = () => registerSelected();
+    ap.textContent = '選択を承認';
+    ap.disabled = !na || running;
     ap.onclick = () => approveSelected();
+  }
+  function registerSelected() {
+    const jobs = ROWS.filter((r) => inView(r) && checkedReg.has(r.workId) && isSelectable(r) && startOnlyReg(r)).map((r) => stepJob(r, null, false)).filter(Boolean);
+    runJobs(jobs, '選択を登録');
   }
   function approveSelected() {
     const jobs = [];
@@ -1585,7 +1703,8 @@
       const why = blockReason(r);
       if (why) { log(`保留：${r.empNo} ${r.name}（${why}）`); return; }
       const pe = pendingEdit(r);
-      if (hasPending(pe)) { if (r.editUrl) jobs.push({ r, edit: true, approve: true, e: pe, run: () => submitEdit(r, pe, true) }); }
+      if (startOnlyReg(r)) return; // 登録だけの人は［選択を登録］で行う
+      if (hasPending(pe)) { const ap = true; if (r.editUrl) jobs.push({ r, edit: true, approve: ap, e: pe, run: () => submitEdit(r, pe, ap) }); }
       else if (r.ready) jobs.push({ r, approve: true, run: () => putApprove(r) });
       else if (isWaitApprovable(r)) jobs.push({ r, edit: true, approve: true, e: {}, run: () => submitEdit(r, {}, true) });
     });
@@ -1593,6 +1712,14 @@
   }
 
   function renderInline() {
+    // 対象外の人の行は備考欄に何も出さない（空の枠だけ置いて、書き直しの対象にしない）
+    mgrTrs.forEach((tr) => {
+      const td = tr.querySelector('td.cellMemo');
+      if (!td) return;
+      let box = td.querySelector('.hba-in');
+      if (!box) { box = document.createElement('div'); box.className = 'hba-in'; td.appendChild(box); }
+      box.className = 'hba-in'; box.innerHTML = '';
+    });
     ROWS.filter((r) => r.live && r.tr).forEach((r) => {
       const td = r.tr.querySelector('td.cellMemo');
       if (!td) return;
@@ -1606,7 +1733,7 @@
       // 送信中・送信待ちの間も、文字はそのままでグレーにして残す
       const qa = queuedIds.has(r.workId) ? queuedIds.get(r.workId) : busyIds.has(r.workId) ? busyIds.get(r.workId) : null;
       if (qa !== null) {
-        box.querySelectorAll(qa ? '.hsa, .hwa' : '.hsave, .hstsave').forEach((b) => { b.classList.add('hq'); b.disabled = true; });
+        box.querySelectorAll(qa ? '.hsa, .hwa' : '.hsave, .hstsave, .hsa').forEach((b) => { b.classList.add('hq'); b.disabled = true; });
       }
       // 説明文は画面に出さず、直前の項目にマウスを乗せたときの表示に回す
       box.querySelectorAll('.why').forEach((w) => {
@@ -1624,6 +1751,7 @@
       // 入力欄の確定（フォーカスが外れたとき）は、押したボタンの動きを邪魔しないよう少し遅らせて書き直す
       const refreshLater = () => setTimeout(() => { if (!running) refresh(); }, 250);
       if (q('.hck')) q('.hck').onchange = (ev) => { ev.target.checked ? checked.add(id) : checked.delete(id); renderBar(); renderHead(); };
+      if (q('.hckr')) q('.hckr').onchange = (ev) => { ev.target.checked ? checkedReg.add(id) : checkedReg.delete(id); renderHead(); };
       if (q('.hkb')) q('.hkb').onchange = (ev) => { ed().kubun = ev.target.value; };
       if (q('.hps')) q('.hps').onchange = (ev) => { ev.target.value = fixTime(ev.target.value); ed().start = ev.target.value; checked.add(id); refreshLater(); };
       if (q('.hsc')) q('.hsc').onchange = (ev) => { ev.target.checked ? chkStart.add(id) : chkStart.delete(id); renderBar(); };
@@ -1649,7 +1777,7 @@
       const one = (job, label, badSel) => { if (!job) { if (badSel) bad(badSel); return; } runJobs([job], label, { quick: true }); };
       box.querySelectorAll('.hsave').forEach((b) => { const st = b.dataset.step; b.onclick = () => one(stepJob(r, st, false), { off: '休みの区分変更', brk: '休憩の保存', end: '退勤の保存' }[st] || '保存', st === 'end' ? '.hpe' : st === 'brk' ? '.hbk' : null); });
       box.querySelectorAll('.hstsave').forEach((b) => (b.onclick = () => one(stepJob(r, 'start', false), '出勤時刻の保存', '.hps')));
-      if (q('.hsa')) q('.hsa').onclick = () => one(r.ready && !hasPending(pendingEdit(r)) ? { r, approve: true, run: () => putApprove(r) } : stepJob(r, null, true), r.ready && !hasPending(pendingEdit(r)) ? '承認' : '保存・承認');
+      if (q('.hsa')) q('.hsa').onclick = () => (startOnlyReg(r) ? one(stepJob(r, null, false), '保存') : one(r.ready && !hasPending(pendingEdit(r)) ? { r, approve: true, run: () => putApprove(r) } : stepJob(r, null, true), r.ready && !hasPending(pendingEdit(r)) ? '承認' : '保存・承認'));
       if (q('.happ')) q('.happ').onclick = () => one({ r, approve: true, run: () => clickApprove(r) }, '承認');
       if (q('.hwa')) q('.hwa').onclick = () => one({ r, edit: true, approve: true, e: {}, run: () => submitEdit(r, {}, true) }, '承認');
     });
@@ -1662,6 +1790,17 @@
     ['休憩2', 'work[break_2_start_at_str]', 'next_day_break_2_start', 'work[break_2_end_at_str]', 'next_day_break_2_end'],
     ['休憩（追加）', 'breaks[0][start_at_str]', 'breaks[0][next_day_start]', 'breaks[0][end_at_str]', 'breaks[0][next_day_end]'],
   ];
+  // 鉛筆ポップアップ：チェックが入っているときは、鉛筆を押すと修正画面を小窓で開く
+  document.addEventListener('click', (ev) => {
+    if (!S.penPopup || ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    const a = ev.target.closest && ev.target.closest('#editGraphTable td.cellDate a[href*="/edit/"]');
+    if (!a) return;
+    const tr = a.closest('tr');
+    const r = ROWS.find((x) => x.tr === tr && x.editUrl);
+    if (!r) return;
+    ev.preventDefault(); ev.stopPropagation();
+    openEdit(r);
+  }, true);
   async function openEdit(r) {
     if (!r.editUrl) { log(`対象外：${r.empNo} ${r.name}（修正リンクなし）`); return; }
     document.getElementById('hba-edit')?.remove();
@@ -1897,6 +2036,7 @@
       const show = keep || ((!fn || (rowFilter === 'hb-done' ? fn(r) : (!settled.has(r.workId) && fn(r)))) && (!sf || sf(r)));
       r.tr.style.display = show ? '' : 'none';
     });
+    mgrTrs.forEach((tr) => (tr.style.display = fn || shiftFilter ? 'none' : ''));
     document.querySelectorAll('tr.hba-pagesep').forEach((t) => (t.style.display = fn || shiftFilter ? 'none' : ''));
     // 絞り込み中は、その手順で確認する列の文字の部分を手順の色で薄く塗る
     document.querySelectorAll('#editGraphTable [data-hbc]').forEach((el) => el.removeAttribute('data-hbc'));
@@ -1987,6 +2127,7 @@
   updateMode();
   setTimeout(async () => {
     render(); await loadOtherPages(); render();
+    try { if (await refreshMgr()) render(); } catch (e) { log(`管理監督者の確認に失敗：${e.message}`); }
     // その日に初めて開いたときは、学習を自動で行う（まだ覚えていない日だけを読み足す）
     const AUTO_KEY = 'hba_autolearn_' + (new URL(location.href).searchParams.get('lodgment') || 'all');
     const todayKey = ymd(new Date());
@@ -1997,7 +2138,7 @@
   }, 800);
 
   // 「次へ」などで表だけが入れ替わったときも備考欄を書き直す
-  const isMine = (n) => n && n.nodeType === 1 && (n.closest?.('.hba-in, #hba-bar, #hba-panel, .hba-pagesep, .hba-rsv, .hba-head, #hba-edit, .hba-tw') || n.matches?.('.hba-in, #hba-bar, #hba-panel, .hba-pagesep, .hba-rsv, .hba-head, #hba-edit, .hba-tw'));
+  const isMine = (n) => n && n.nodeType === 1 && (n.closest?.('.hba-in, #hba-bar, #hba-panel, .hba-pagesep, .hba-rsv, .hba-head, #hba-edit, .hba-tw, .hba-pen') || n.matches?.('.hba-in, #hba-bar, #hba-panel, .hba-pagesep, .hba-rsv, .hba-head, #hba-edit, .hba-tw, .hba-pen'));
   let reTimer = null, lastHref = location.href;
   new MutationObserver((muts) => {
     if (running || merging) return;
