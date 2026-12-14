@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.36.7（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.36.8（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.36.7'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.36.8'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1500,7 +1500,7 @@
   .hba-in button{padding:0 8px !important}
   .hba-in select{padding:0 18px 0 5px !important;background-position:right 3px center !important}
   .hba-in select.hbk{width:120px !important;min-width:120px !important}
-  .hba-in .hc-l{min-width:0 !important}
+  .hba-in .hc-l{min-width:60px !important}
   .hba-in .hc-c{min-width:120px !important}
   .hba-in .hba-grid{gap:3px 4px !important}
   .hba-in .hba-act{gap:4px !important}
