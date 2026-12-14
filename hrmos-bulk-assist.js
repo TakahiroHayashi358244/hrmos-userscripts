@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.36.8（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.36.9（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.36.8'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.36.9'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1500,7 +1500,7 @@
   .hba-in button{padding:0 8px !important}
   .hba-in select{padding:0 18px 0 5px !important;background-position:right 3px center !important}
   .hba-in select.hbk{width:120px !important;min-width:120px !important}
-  .hba-in .hc-l{min-width:60px !important}
+  .hba-in .hc-l{min-width:0 !important}
   .hba-in .hc-c{min-width:120px !important}
   .hba-in .hba-grid{gap:3px 4px !important}
   .hba-in .hba-act{gap:4px !important}
@@ -1606,7 +1606,7 @@
     if (r.needStart || ag.start) {
       const pr = r.startProp || {};
       const why = edits[r.workId] && edits[r.workId].start ? '手入力' : pr.why || '';
-      rows.push(item(`<span class="tg s-start" title="出勤">② ${esc(r.startReg || '空')}→</span>`,
+      rows.push(item(`<span class="tg s-start" title="出勤 ${esc(r.startReg || '空')}">②</span>`,
         `<input class="t hps" value="${esc(startVal(r))}"><span class="why">${esc(why)}</span>`,
         regBtn('<button type="button" class="hstsave">登録</button>')));
     }
@@ -1616,14 +1616,14 @@
       const t = r.brk.times || ['', ''];
       if (r.brk.check) {
         // 要確認：修正画面の入力欄をこの画面の上に出して直す
-        rows.push(item(`<span class="tg s-brk need" title="休憩">③ ${esc(r.rest || '0:00')}</span>`,
+        rows.push(item(`<span class="tg s-brk need" title="休憩 ${esc(r.rest || '0:00')}">③</span>`,
           `<select class="hbk">
           <option value="none" ${v === 'none' ? 'selected' : ''}>休憩なし</option>
           ${t[0] ? `<option value="full" ${v === 'full' ? 'selected' : ''}>1時間（${t[0]}〜${t[1]}）</option>` : ''}
           <option value="keep" ${v === 'keep' ? 'selected' : ''}>そのまま（確認済み）</option></select><span class="why">${esc(r.brk.why)}</span>`,
           regBtn('<button type="button" class="hsave" data-step="brk">登録</button>')));
       } else {
-        rows.push(item(`<span class="tg s-brk" title="休憩">③ ${esc(r.rest || '0:00')}→</span>`,
+        rows.push(item(`<span class="tg s-brk" title="休憩 ${esc(r.rest || '0:00')}">③</span>`,
           `<select class="hbk">
           ${v === '' ? '<option value="" selected>選んでください</option>' : ''}
           <option value="keep" ${v === 'keep' ? 'selected' : ''}>そのまま（確認済み）</option>
