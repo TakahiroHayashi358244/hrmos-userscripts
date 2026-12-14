@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.36.1（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.36.3（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,13 +6,13 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.36.1'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.36.3'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
     penPopup: false,        // 鉛筆を押したら修正画面を小窓で開く
     waitAfterAction: 1500,  // 1件ごとの待ち時間(ms)
-    timeoutMs: 30000,       // 1件の最大待ち(ms)
+    timeoutMs: 60000,       // 1回の通信の最大待ち(ms)
     lateToleranceMin: 5,    // 予定より何分遅い打刻を「遅れ」とするか
     roundStartMin: 15,      // 出勤打刻の切り上げ単位(分)
     roundEndMin: 15,        // 退勤打刻の切り捨て単位(分)
@@ -28,6 +28,7 @@
     dryRun: !window.__HBA_DIST, // 試行モード：送信内容をログに出すだけ（配布版は最初から本番）
   };
   let S = (() => { try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}')); } catch (e) { return Object.assign({}, DEFAULTS); } })();
+  if (S.timeoutMs === 30000) S.timeoutMs = 60000;
   const saveSettings = () => localStorage.setItem(LS_SETTINGS, JSON.stringify(S));
   if (S.learnDays === 31 && !S.learn14) { S.learnDays = 14; S.learn14 = true; saveSettings(); } // 初期値を14日に戻した（31日のままの人は1回だけ14日に）
   // 学習とサマリの未承認は、同じ日数（さかのぼる日数）を使う
@@ -1046,10 +1047,12 @@
   /* ================= HRMOSへの反映 ================= */
   // 修正画面を裏で取得し、フォームの値を書き換えて送信する
   async function submitEdit(r, e, approve) {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), S.timeoutMs);
+    let ctl = new AbortController();
+    const lim = Math.max(60000, S.timeoutMs || 0);
+    let timer = setTimeout(() => ctl.abort(), lim);
     try {
-      const res = await fetch(r.editUrl, { credentials: 'include', signal: ctl.signal });
+      let res;
+      try { res = await fetch(r.editUrl, { credentials: 'include', signal: ctl.signal }); } catch (er) { if (er.name === 'AbortError') throw new Error('時間切れ：HRMOSから修正画面が返ってきません'); throw er; }
       if (!res.ok) throw new Error(`修正画面の取得に失敗（${res.status}）`);
       const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
       const form = doc.getElementById('work_form');
@@ -1106,9 +1109,17 @@
       const label = `${r.empNo} ${r.name}：${changes.join('、') || '変更なし'}${approve ? '＋承認' : ''}`;
       if (S.dryRun) { log(`試行（送っていません）：${label}`); return 'dry'; }
 
-      const res2 = await fetch(new URL(form.getAttribute('action'), location.origin), {
-        method: 'POST', body: fd, credentials: 'include', signal: ctl.signal,
-      });
+      // 送信は時間を測り直す。時間切れでも、HRMOS側では保存されていることがあるので確かめる
+      clearTimeout(timer); ctl = new AbortController(); timer = setTimeout(() => ctl.abort(), lim);
+      let res2;
+      try {
+        res2 = await fetch(new URL(form.getAttribute('action'), location.origin), { method: 'POST', body: fd, credentials: 'include', signal: ctl.signal });
+      } catch (er) {
+        if (er.name !== 'AbortError') throw er;
+        log(`${r.empNo} ${r.name}：送信の応答が遅いので、保存されたか確かめます`);
+        await sleep(3000);
+        res2 = new Response('', { status: 200 });
+      }
       try { await confirmSaved(r, fd, res2, approve); } catch (e) { throw new Error('保存できませんでした：' + e.message); }
       log(`完了：${label}`);
       return 'ok';
@@ -1439,7 +1450,7 @@
   .hba-in label.hba-r{height:auto;display:flex;flex-direction:column}
   .hba-in input.hrsv,.hba-in input.hround{flex:0 0 auto;min-width:15px;min-height:15px}
   .hba-in label.hsel input{width:14px;height:14px;margin:0}
-  th .hba-head{display:flex;gap:6px;justify-content:flex-end;margin-top:4px}
+  th .hba-head{display:flex;gap:6px;justify-content:flex-end;margin-top:4px;flex-wrap:nowrap}
   th .hba-head .hg{display:inline-flex;gap:6px}
   th .hba-head .hg-reg{margin-right:auto}
   th .hba-head button:disabled{opacity:.45;cursor:default}
@@ -1669,20 +1680,35 @@
     // 右の組は行の右側の［承認］の右端に、左の組は行の左の［登録］の右端にそろえる
     requestAnimationFrame(() => {
       const shown = (sel) => [...document.querySelectorAll(sel)].filter((a) => a.offsetParent);
-      const acts = shown('#editGraphTable .hba-act');
-      const act = acts.find((a) => a.querySelector('button')) || acts[0];
+      // 備考欄が狭くてボタンが切れるときは、備考の列を必要な幅まで広げる
+      let need = 0;
+      shown('#editGraphTable td.cellMemo .hba-in').forEach((x) => {
+        const td = x.closest('td');
+        const edge = td.getBoundingClientRect().right - (parseFloat(getComputedStyle(td).paddingRight) || 0);
+        let right = 0;
+        x.querySelectorAll('button, input, select, label, .tg').forEach((c) => { const rr = c.getBoundingClientRect().right; if (rr > right) right = rr; });
+        const over = Math.max(right - edge, x.scrollWidth - x.clientWidth);
+        if (over > need) need = over;
+      });
+      if (need > 1) { const w = th.getBoundingClientRect().width + need + 8; th.style.width = th.style.minWidth = `${Math.ceil(w)}px`; }
+      // 合わせる相手のボタンがないときは寄せない。見出しの枠からはみ出さないよう上限も付ける
+      const act = shown('#editGraphTable .hba-act button')[0];
+      const g = box.querySelector('.hg-reg'), ga = box.querySelector('.hg-app');
+      const room = () => Math.max(0, (th.clientWidth - 16) - g.offsetWidth - ga.offsetWidth - 6);
+      let mr = 0;
       if (act) {
         const cur = parseFloat(box.style.marginRight) || 0;
-        const d = box.getBoundingClientRect().right - act.getBoundingClientRect().right;
-        if (Math.abs(d) > 0.5) box.style.marginRight = `${Math.max(0, cur + d)}px`;
+        mr = Math.max(0, cur + (box.getBoundingClientRect().right - act.getBoundingClientRect().right));
       }
-      const g = box.querySelector('.hg-reg');
+      mr = Math.min(mr, room());
+      box.style.marginRight = `${mr}px`;
       const rb = shown('#editGraphTable .hc-b button.hstsave, #editGraphTable .hc-b button.hsave')[0];
+      let ml = 0;
       if (rb) {
         const cur = parseFloat(g.style.marginLeft) || 0;
-        const d = rb.getBoundingClientRect().right - g.getBoundingClientRect().right;
-        if (Math.abs(d) > 0.5) g.style.marginLeft = `${Math.max(0, cur + d)}px`;
+        ml = Math.max(0, cur + (rb.getBoundingClientRect().right - g.getBoundingClientRect().right));
       }
+      g.style.marginLeft = `${Math.min(ml, Math.max(0, room() - mr))}px`;
     });
     const nr = visR.filter((r) => checkedReg.has(r.workId)).length;
     const na = visA.filter((r) => checked.has(r.workId)).length;
