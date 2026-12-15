@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HRMOS勤怠 修正画面の調査（読み取りのみ）
 // @namespace    https://gworker.jp/
-// @version      1.4.0
+// @version      1.5.0
 // @description  一括承認画面から修正画面の作りを調べて書き出す。「テスト送信」だけは、HRMOSが必ず断る値を1回送る
 // @match        https://p.ieyasu.co/*bulk_approvals*
 // @grant        none
@@ -253,6 +253,36 @@
     // 元に戻す：今のURLの条件に、表示件数を付けて読み直す
     const back = await load((u) => { if (!per0) u.searchParams.set('per', String(a.n >= 20 ? a.n : 50)); });
     out.push('', `== 元に戻した ==`, `${fmt(back)}（${back.url}）`);
+  });
+
+  // サマリ：一括アシストが保存しているサマリの中身（日ごと・拠点ごと）と、サマリ画面の大きさを見る（読み取りのみ）
+  mk('サマリ', async (out) => {
+    const J = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+    out.push(`画面の大きさ：${innerWidth}×${innerHeight}px　ページの縮小：${localStorage.getItem('hba_zoom') || '1'}`);
+    const pn = document.getElementById('hba-panel');
+    if (pn) { const r = pn.getBoundingClientRect(); out.push(`サマリの枠：幅${Math.round(r.width)}px・高さ${Math.round(r.height)}px・${pn.classList.contains('open') ? '開いている' : '閉じている'}`); }
+    const tb = pn && pn.querySelector('.sm-tbl');
+    if (tb) out.push(`サマリの表：幅${Math.round(tb.getBoundingClientRect().width)}px・行${tb.querySelectorAll('tbody tr').length}・見出し ${[...tb.querySelectorAll('thead th')].map((th) => txt(th)).join(' | ')}`);
+    const LOC = J('hba_locmap_v1');
+    out.push('', '== 拠点 ==');
+    if (LOC) {
+      const cnt = {}; Object.values(LOC.map || {}).forEach((v) => (cnt[v] = (cnt[v] || 0) + 1));
+      out.push(`確認日 ${LOC.at}　社員番号の数 ${Object.keys(LOC.map || {}).length}`);
+      Object.entries(LOC.names || {}).forEach(([v, n]) => out.push(`${v}:${n}　${cnt[v] || 0}人`));
+    } else out.push('拠点の情報はまだありません');
+    const keys = Object.keys(localStorage).filter((k) => k.startsWith('hba_pend_'));
+    for (const k of keys) {
+      const P = J(k); if (!P || !P.days) continue;
+      out.push('', `== ${k}（読んだ時刻 ${P.at ? new Date(P.at).toLocaleString() : '-'}） ==`);
+      out.push('日付　①休み ②出勤 ③休憩 ④退勤 ⑤未承認 承認済　拠点ごと');
+      Object.keys(P.days).sort().reverse().forEach((ds) => {
+        const c = P.days[ds];
+        const locs = c.loc ? Object.entries(c.loc).filter(([, o]) => o.n || o.off || o.start || o.brk || o.end)
+          .map(([v, o]) => `${v === '?' ? '不明' : ((LOC && LOC.names && LOC.names[v]) || v)}(${o.off}/${o.start}/${o.brk}/${o.end}/${o.n})`).join(' ') : '(なし)';
+        out.push(`${ds}　${c.off} ${c.start} ${c.brk} ${c.end} ${c.n} ${c.done ?? '-'}　${locs}`);
+      });
+    }
+    out.push('', '拠点ごとの( )は ①/②/③/④/⑤未承認 の順です');
   });
 
   // 4) 申請待ちの人の画面（読み取りのみ）
