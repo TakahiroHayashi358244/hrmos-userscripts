@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.41.4（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.41.5（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.41.4'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.41.5'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -983,7 +983,7 @@
           <td class="lm-tc">${r.past ? `<b class="lm-tot">${r.past}</b>` : '<span class="z">0</span>'}</td>
           ${days.map((ds) => { const v = r.per[ds] || 0; return ds === today ? `<td class="lm-td"><span class="lm-n">${v}</span></td>` : `<td>${v ? `<button type="button" class="lm-hot" data-lv="${esc(r.lv)}" data-tip="${esc(r.lv)}|${ds}">${v}</button>` : '<span class="z">0</span>'}</td>`; }).join('')}</tr>`;
         const ppl = op ? r.people.map((p) => `<tr class="lm-p"><th class="lm-pn">${esc(p.name)}<span class="no">${esc(p.no)}</span></th><td class="lm-tc">${p.k}</td>
-          ${days.map((ds) => (ds === today ? '<td class="lm-td"></td>' : `<td>${p.d[ds] ? `<span class="lm-mks">${mkLabel(p.d[ds])}</span>` : ''}</td>`)).join('')}</tr>`).join('') : '';
+          ${days.map((ds) => (ds === today ? '<td class="lm-td"></td>' : `<td>${p.d[ds] ? `<span class="lm-mks">${mkHtml(p.d[ds])}</span>` : ''}</td>`)).join('')}</tr>`).join('') : '';
         return head + ppl;
       }).join('')}</tbody>
       <tfoot><tr><th class="lm-ln">合計</th><td class="lm-tc"><b class="lm-tot">${allPast}</b></td>${days.map((ds) => (ds === today ? `<td class="lm-td"><span class="lm-n">${tot[ds]}</span></td>` : `<td>${tot[ds] ? `<b class="lm-tot">${tot[ds]}</b>` : '<span class="z">0</span>'}</td>`)).join('')}</tr></tfoot></table></div>`;
@@ -1027,7 +1027,7 @@
     const at = PEND.at ? new Date(PEND.at) : null;
     const th = pd.map((ds) => { const d = new Date(ds + 'T00:00:00'); return `<th>${md(ds)}<br><span class="w">${WD[d.getDay()]}</span></th>`; }).join('');
     const body = use.map((r) => `<tr class="g"><th>${esc(locName(r.lv))}</th><td></td><td class="c">${r.past}</td>${pd.map((ds) => `<td class="c">${r.per[ds] || ''}</td>`).join('')}</tr>` +
-      r.people.map((p) => `<tr><th class="pn">${esc(p.name)}</th><td>${esc(p.no)}</td><td class="c">${p.k}</td>${pd.map((ds) => `<td class="c m">${p.d[ds] ? [...p.d[ds]].map((ch) => ch + MK_L[ch]).join(' ') : ''}</td>`).join('')}</tr>`).join('')).join('');
+      r.people.map((p) => `<tr><th class="pn">${esc(p.name)}</th><td>${esc(p.no)}</td><td class="c">${p.k}</td>${pd.map((ds) => `<td class="c m">${p.d[ds] || ''}</td>`).join('')}</tr>`).join('')).join('');
     const foot = `<tr><th>合計</th><td></td><td class="c">${all}</td>${pd.map((ds) => { const v = use.reduce((n, r) => n + (r.per[ds] || 0), 0); return `<td class="c">${v || ''}</td>`; }).join('')}</tr>`;
     const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>未承認一覧 ${ymd(now)}</title><style>
       @page{size:A4 landscape;margin:12mm}
@@ -1039,7 +1039,7 @@
       th,td{border-bottom:1px solid #d4d8de;padding:3px 4px;font-weight:400;text-align:left;white-space:nowrap;overflow:hidden}
       thead th{text-align:center;font-weight:700;background:#f2f4f7;border-bottom:1.5px solid #1f2937;border-top:1.5px solid #1f2937}
       thead th:first-child{text-align:left}.w{font-weight:400;color:#555}
-      .c{text-align:center}.m{font-size:10px;white-space:normal;line-height:1.25}.pn{padding-left:16px}
+      .c{text-align:center}.m{font-size:12px}.pn{padding-left:16px}
       tr.g th,tr.g td{background:#f2f4f7;font-weight:700;border-top:1px solid #9aa1ab}
       tfoot th,tfoot td{font-weight:700;border-top:1.5px solid #1f2937;border-bottom:1.5px solid #1f2937}
       tr{break-inside:avoid}thead{display:table-header-group}
