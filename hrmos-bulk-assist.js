@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.42.1（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.42.2（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.42.1'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.42.2'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -496,6 +496,7 @@
     });
     return { all, need };
   };
+  let pendStatus = '';
   async function scanPend(full = false) {
     if (pendScanning || !pageDate) return;
     pendScanning = true; drawDays();
@@ -504,7 +505,8 @@
       for (let i = 0; i < need.length; i++) {
         if (!pendScanning) break;
         const ds = need[i];
-        setStatus(`未承認を確認中 ${ds.slice(5).replace('-', '/')}（${i + 1}/${need.length}日）`);
+        pendStatus = `サマリを読み直し中 ${ds.slice(5).replace('-', '/')}（${i + 1}/${need.length}日）`;
+        setStatus(pendStatus); drawDays();
         let c;
         if (ds === pageDate && rowsComplete()) c = countRows(ROWS, true);
         else {
@@ -526,7 +528,7 @@
       Object.keys(PEND.days || {}).forEach((k) => { if (!keep.has(k)) delete PEND.days[k]; });
       PEND.at = Date.now(); savePend();
     } catch (e) { log(`未承認の日の確認に失敗：${e.message}`); }
-    finally { pendScanning = false; setStatus(''); drawDays(); renderBar(); restoreCond(); }
+    finally { pendScanning = false; pendStatus = ''; setStatus(''); drawDays(); renderBar(); restoreCond(); }
   }
   // 今開いている日は表の内容で数え直す
   // 開いている日の全ページを読み終えたか（途中なら、表から数えると少なく出る）
@@ -697,6 +699,7 @@
   #hba-body .sm-left.ng b{color:#dc2626}
   #hba-body .sm-left.ok b{color:#16a34a}
   #hba-body .sm-at{margin-left:auto;color:#888;font-size:12px}
+  #hba-body .sm-at.busy{color:#b45309;font-weight:500}
   #hba-body .sm-seg{display:inline-flex;border:1px solid #cbd5e1;border-radius:6px;overflow:hidden}
   #hba-body .sm-seg button{height:28px;padding:0 12px;border:0;background:#fff;color:#334155;font-size:12px;cursor:pointer;white-space:nowrap}
   #hba-body .sm-seg button+button{border-left:1px solid #cbd5e1}
@@ -1082,7 +1085,7 @@
       <div class="sm-top">
         <div class="sm-left ${PEND.at ? (left ? 'ng' : 'ok') : ''}"><span>当日以外の未承認</span><b>${PEND.at ? left : '-'}</b><span>件</span></div>
         ${wide ? `<div class="lm-lg">${['①', '②', '③', '④', '⑤'].map((ch) => `<span class="lm-lgi">${mkHtml(ch)}${MK_L[ch]}</span>`).join('')}</div>` : ''}
-        <span class="sm-at">${pendScanning ? esc(statusText) : atTxt}</span>
+        <span class="sm-at ${pendScanning ? 'busy' : ''}">${pendScanning ? esc(pendStatus || statusText) : atTxt}</span>
         ${isAllLoc() ? `<span class="sm-seg"><button type="button" class="sm-day-b ${S.sumByLoc ? '' : 'on'}">日付ごと</button><button type="button" class="sm-loc-b ${S.sumByLoc ? 'on' : ''}">拠点ごと</button></span>${S.sumByLoc ? '<button type="button" class="sm-pdf">PDF出力</button>' : ''}` : ''}
       </div>
       ${pendAsk && !pendScanning ? (() => { const t = pendTargets(false); return `<div class="sm-ask">${t.need.length}日分を読み込みます。${t.need.length > 3 ? 'HRMOSが重いと数分かかります。' : ''}<span><button type="button" class="p sm-go" title="まだ読んでいない日・未承認が残っていた日・昨日と今日だけを読み直します（${t.need.length}日分）">更新</button>${t.need.length < t.all.length ? `<button type="button" class="sm-all" title="さかのぼる日数の${t.all.length}日分をすべて読み直します。過去の日の承認取消などもこれで反映されます">全て読込</button>` : ''}<button type="button" class="sm-no">やめる</button></span></div>`; })() : ''}
