@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.40.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.40.1（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.40.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.40.1'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -766,12 +766,13 @@
     setBox.innerHTML = SET_FIELDS.map(([k, l]) => `<label>${l}<input type="${typeof DEFAULTS[k] === 'string' ? 'text' : 'number'}" data-k="${k}" value="${S[k]}"></label>`).join('') +
       `<label class="cb"><input type="checkbox" id="hba-showall" ${S.showAll ? 'checked' : ''}>全ページを1画面に表示（次回の読み込みから）</label>` +
       `<label class="cb"><input type="checkbox" id="hba-live" ${S.dryRun ? '' : 'checked'}>本番モード（HRMOSに保存する）</label>` +
-      `<div style="grid-column:1/-1;display:flex;gap:8px"><button class="p" id="hba-setsave">保存</button><button id="hba-setdef">初期値に戻す</button></div>`;
+      `<div style="grid-column:1/-1;display:flex;gap:8px"><button class="p" id="hba-setsave">保存</button><button id="hba-setdef">初期値に戻す</button><button id="hba-zoomreset" title="入りきらないときに自動で縮小した画面の大きさを元に戻し、測り直します">表示の大きさを測り直す</button></div>`;
     // 初期値に戻す：入力欄を初期値にするだけ（［保存］を押すまで反映しない）。本番モードのチェックはそのまま
     setBox.querySelector('#hba-setdef').onclick = () => {
       setBox.querySelectorAll('input[data-k]').forEach((i) => (i.value = DEFAULTS[i.dataset.k]));
       setBox.querySelector('#hba-showall').checked = DEFAULTS.showAll;
     };
+    setBox.querySelector('#hba-zoomreset').onclick = () => { setZoom(1); location.reload(); };
     setBox.querySelector('#hba-setsave').onclick = () => {
       setBox.querySelectorAll('input[data-k]').forEach((i) => (S[i.dataset.k] = typeof DEFAULTS[i.dataset.k] === 'string' ? fixTime(i.value) : Number(i.value)));
       S.showAll = setBox.querySelector('#hba-showall').checked;
