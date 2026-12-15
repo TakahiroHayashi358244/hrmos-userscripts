@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.41.5（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.41.6（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.41.5'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.41.6'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1026,28 +1026,33 @@
     const md = (ds) => { const d = new Date(ds + 'T00:00:00'); return `${d.getMonth() + 1}/${d.getDate()}`; };
     const at = PEND.at ? new Date(PEND.at) : null;
     const th = pd.map((ds) => { const d = new Date(ds + 'T00:00:00'); return `<th>${md(ds)}<br><span class="w">${WD[d.getDay()]}</span></th>`; }).join('');
-    const body = use.map((r) => `<tr class="g"><th>${esc(locName(r.lv))}</th><td></td><td class="c">${r.past}</td>${pd.map((ds) => `<td class="c">${r.per[ds] || ''}</td>`).join('')}</tr>` +
-      r.people.map((p) => `<tr><th class="pn">${esc(p.name)}</th><td>${esc(p.no)}</td><td class="c">${p.k}</td>${pd.map((ds) => `<td class="c m">${p.d[ds] || ''}</td>`).join('')}</tr>`).join('')).join('');
+    const body = use.map((r) => `<tr class="g"><th>${esc(locName(r.lv))}</th><td></td><td class="c"><span class="red">${r.past}</span></td>${pd.map((ds) => `<td class="c">${r.per[ds] ? `<span class="dot">${r.per[ds]}</span>` : ''}</td>`).join('')}</tr>` +
+      r.people.map((p) => `<tr><th class="pn">${esc(p.name)}</th><td>${esc(p.no)}</td><td class="c">${p.k}</td>${pd.map((ds) => `<td class="c m">${p.d[ds] ? [...p.d[ds]].map((ch) => `<span class="mk" style="background:${MK_C[ch][0]};color:${MK_C[ch][1]}">${ch}</span>`).join('') : ''}</td>`).join('')}</tr>`).join('')).join('');
     const foot = `<tr><th>合計</th><td></td><td class="c">${all}</td>${pd.map((ds) => { const v = use.reduce((n, r) => n + (r.per[ds] || 0), 0); return `<td class="c">${v || ''}</td>`; }).join('')}</tr>`;
     const html = `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>未承認一覧 ${ymd(now)}</title><style>
       @page{size:A4 landscape;margin:12mm}
+      *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
       body{font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic",Meiryo,sans-serif;color:#1f2937;margin:0}
+      .mk{display:inline-block;min-width:16px;height:16px;line-height:16px;border-radius:3px;margin:0 1px;font-size:11px;text-align:center}
+      .dot{display:inline-block;min-width:18px;height:18px;line-height:18px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:#c62828;color:#fff;font-weight:700;font-size:10px}
+      .red{color:#b42318}
+      .lgi{display:inline-flex;align-items:center;gap:3px}
       h1{font-size:20px;margin:0}
       .top{display:flex;align-items:flex-end;gap:20px}.top .r{margin-left:auto;font-size:13px}.top .r b{font-size:22px}
       .meta{display:flex;gap:16px;font-size:11px;border-top:1px solid #d4d8de;margin:8px 0;padding-top:6px}.meta .lg{margin-left:auto;display:flex;gap:12px}
       table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:11px}
       th,td{border-bottom:1px solid #d4d8de;padding:3px 4px;font-weight:400;text-align:left;white-space:nowrap;overflow:hidden}
-      thead th{text-align:center;font-weight:700;background:#f2f4f7;border-bottom:1.5px solid #1f2937;border-top:1.5px solid #1f2937}
+      thead th{text-align:center;font-weight:700;background:#e8f0fe;color:#1e3a8a;border-bottom:1.5px solid #1e3a8a;border-top:1.5px solid #1e3a8a}
       thead th:first-child{text-align:left}.w{font-weight:400;color:#555}
       .c{text-align:center}.m{font-size:12px}.pn{padding-left:16px}
-      tr.g th,tr.g td{background:#f2f4f7;font-weight:700;border-top:1px solid #9aa1ab}
-      tfoot th,tfoot td{font-weight:700;border-top:1.5px solid #1f2937;border-bottom:1.5px solid #1f2937}
+      tr.g th,tr.g td{background:#fff1f1;font-weight:700;border-top:1px solid #e3b5b5}
+      tfoot th,tfoot td{font-weight:700;color:#b42318;background:#f8fafc;border-top:1.5px solid #1e3a8a;border-bottom:1.5px solid #1e3a8a}
       tr{break-inside:avoid}thead{display:table-header-group}
       .ft{font-size:10px;color:#555;margin-top:6px}
       @media print{.ft{position:fixed;bottom:0}}
     </style></head><body>
-      <div class="top"><h1>未承認一覧（当日以外）</h1><span>全拠点　${pd.length ? md(pd[pd.length - 1]) + '〜' + md(pd[0]) : ''}</span><span class="r">合計 <b>${all}</b> 件</span></div>
-      <div class="meta"><span>出力 ${ymd(now)} ${f2(now.getHours())}:${f2(now.getMinutes())}</span>${at ? `<span>読込 ${at.getMonth() + 1}/${at.getDate()} ${f2(at.getHours())}:${f2(at.getMinutes())}</span>` : ''}<span class="lg"><span>① 休み（打刻なし）</span><span>② 出勤時刻</span><span>③ 休憩</span><span>④ 退勤</span><span>⑤ 承認待ち</span></span></div>
+      <div class="top"><h1>未承認一覧（当日以外）</h1><span>全拠点　${pd.length ? md(pd[pd.length - 1]) + '〜' + md(pd[0]) : ''}</span><span class="r">合計 <b class="red">${all}</b> 件</span></div>
+      <div class="meta"><span>出力 ${ymd(now)} ${f2(now.getHours())}:${f2(now.getMinutes())}</span>${at ? `<span>読込 ${at.getMonth() + 1}/${at.getDate()} ${f2(at.getHours())}:${f2(at.getMinutes())}</span>` : ''}<span class="lg">${[['①', '休み（打刻なし）'], ['②', '出勤時刻'], ['③', '休憩'], ['④', '退勤'], ['⑤', '承認待ち']].map(([ch, t]) => `<span class="lgi"><span class="mk" style="background:${MK_C[ch][0]};color:${MK_C[ch][1]}">${ch}</span>${t}</span>`).join('')}</span></div>
       <table><colgroup><col style="width:15%"><col style="width:8%"><col style="width:5%">${pd.map(() => `<col style="width:${(72 / Math.max(1, pd.length)).toFixed(3)}%">`).join('')}</colgroup>
       <thead><tr><th>拠点・氏名</th><th>社員番号</th><th>件数</th>${th}</tr></thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table>
       <div class="ft">HRMOS勤怠 一括アシスト</div>
