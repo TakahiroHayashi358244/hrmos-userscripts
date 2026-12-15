@@ -291,6 +291,22 @@
   const learnedDays = new Set((() => { try { return JSON.parse(localStorage.getItem(LS_LEARNED) || '[]'); } catch (e) { return []; } })());
   const saveLearned = () => localStorage.setItem(LS_LEARNED, JSON.stringify([...learnedDays].sort().slice(-60)));
 
+  // 裏で別の条件（表示件数・拠点・申請状況）で読むと、HRMOSがその条件を覚えてしまう。終わったら開いているページの条件で読み直して戻す
+  const ORIG_URL = location.href;
+  const ORIG_PER = (() => {
+    const u = new URL(ORIG_URL);
+    if (u.searchParams.get('per')) return u.searchParams.get('per');
+    const hasNext = !!document.querySelector('a[href*="page=2"]');
+    const n = document.querySelectorAll('#editGraphTable tbody tr').length;
+    return hasNext && n ? String(n) : '50';
+  })();
+  async function restoreCond() {
+    try {
+      const u = new URL(ORIG_URL);
+      if (!u.searchParams.get('per')) u.searchParams.set('per', ORIG_PER);
+      await fetch(u.toString(), { credentials: 'include' });
+    } catch (e) { /* 戻せなくても続ける */ }
+  }
   async function learnPast() {
     if (!pageDate) return;
     let total = 0, read = 0, skipped = 0;
@@ -309,6 +325,7 @@
       await sleep(300);
     }
     setStatus('');
+    if (read) await restoreCond();
     log(`学習：${read}日分を読み込み、${skipped}日分は学習済みのため省略（記録 ${total} 件、基準がある人 ${Object.keys(BASE).length} 名）`);
   }
 
@@ -389,6 +406,7 @@
     take(doc);
     const pc = maxPageOf(doc);
     for (let p = 2; p <= pc; p++) { await sleep(300); take(await fetchDoc(dayQuery(pageDate, q, p))); }
+    await restoreCond();
     if (MGR_SET.size !== before) { localStorage.setItem(LS_MGR, JSON.stringify([...MGR_SET])); return true; }
     return false;
   }
@@ -415,6 +433,7 @@
       for (let p = 2; p <= pc; p++) { await sleep(300); take(await fetchDoc(dayQuery(pageDate, q, p))); }
       await sleep(300);
     }
+    await restoreCond();
     LOCS = { map, names, at: ymd(new Date()) };
     localStorage.setItem(LS_LOC, JSON.stringify(LOCS));
     setStatus('');
@@ -499,7 +518,7 @@
       Object.keys(PEND.days || {}).forEach((k) => { if (!keep.has(k)) delete PEND.days[k]; });
       PEND.at = Date.now(); savePend();
     } catch (e) { log(`未承認の日の確認に失敗：${e.message}`); }
-    finally { pendScanning = false; setStatus(''); drawDays(); renderBar(); }
+    finally { pendScanning = false; setStatus(''); drawDays(); renderBar(); restoreCond(); }
   }
   // 今開いている日は表の内容で数え直す
   function syncPendToday() {
