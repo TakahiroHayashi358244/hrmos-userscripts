@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.41.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.41.1（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.41.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.41.1'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -711,7 +711,7 @@
   #hba-body .lm .lm-dh{display:flex;flex-direction:column;align-items:center;line-height:1.3}
   #hba-body .lm .lm-dh .w{font-size:11px;color:#64748b}
   #hba-body .lm .lm-td{background:#f3f6fb}
-  #hba-body .lm .lm-hot{display:inline-flex;min-width:24px;height:22px;padding:0 6px;box-sizing:border-box;align-items:center;justify-content:center;border-radius:11px;background:#c62828;color:#fff;font-weight:700;text-decoration:none}
+  #hba-body .lm .lm-hot{border:0;font:inherit;cursor:pointer;display:inline-flex;min-width:24px;height:22px;padding:0 6px;box-sizing:border-box;align-items:center;justify-content:center;border-radius:11px;background:#c62828;color:#fff;font-weight:700;text-decoration:none}
   #hba-body .lm .lm-hot:hover{background:#a61b1b}
   #hba-body .lm .z{color:#a6aeb8}
   #hba-body .lm .lm-n{color:#475569;font-weight:500}
@@ -941,6 +941,8 @@
   const MK_C = { '①': ['#efeafc', '#4c2f9e'], '②': ['#e3edfd', '#1e40af'], '③': ['#ddf3ee', '#0f5c4b'], '④': ['#fde9d6', '#8a4508'], '⑤': ['#fde2e2', '#9b1c1c'] };
   const mkHtml = (m) => [...m].map((ch) => `<span class="lm-mk" style="background:${MK_C[ch][0]};color:${MK_C[ch][1]}">${ch}</span>`).join('');
   const locName = (lv) => (lv === '?' ? '拠点不明' : (LOCS.names[lv] || lv));
+  // 人ごとの印がない古い読み込み結果でも、名前だけは出す（印は⑤）
+  const ppOf = (o) => (o.pp && o.pp.length ? o.pp : (o.nm || []).map((name) => ({ no: '', name, m: '⑤', st: '' })));
   // 表に出す材料：拠点ごとの日別の数と、人ごとの日別の印
   function locModel(list, today) {
     const days = list.map(([ds]) => ds);
@@ -954,7 +956,7 @@
         const o = c.loc && c.loc[lv];
         per[ds] = o ? o.n : 0;
         if (o && ds !== today) past += o.n;
-        if (o && ds !== today) (o.pp || []).forEach((p) => { const q = (people[p.no] = people[p.no] || { no: p.no, name: p.name, d: {}, k: 0 }); q.d[ds] = p.m; q.k++; });
+        if (o && ds !== today) ppOf(o).forEach((p) => { const key = p.no || p.name; const q = (people[key] = people[key] || { no: p.no, name: p.name, d: {}, k: 0 }); q.d[ds] = p.m; q.k++; });
       });
       return { lv, per, past, today: per[today] || 0, people: Object.values(people).sort((a, b) => b.k - a.k || (a.no < b.no ? -1 : 1)) };
     }).sort((a, b) => b.past - a.past || b.today - a.today || (locName(a.lv) < locName(b.lv) ? -1 : 1));
@@ -973,15 +975,18 @@
         const op = locOpen.has(r.lv) && r.people.length;
         const head = `<tr class="lm-loc ${op ? 'op' : ''}" data-lv="${esc(r.lv)}"><th class="lm-ln">${r.people.length ? `<span class="lm-cv">${op ? '▾' : '▸'}</span>` : '<span class="lm-cv"></span>'}${esc(locName(r.lv))}</th>
           <td class="lm-tc">${r.past ? `<b class="lm-tot">${r.past}</b>` : '<span class="z">0</span>'}</td>
-          ${days.map((ds) => { const v = r.per[ds] || 0; return ds === today ? `<td class="lm-td"><span class="lm-n">${v}</span></td>` : `<td>${v ? `<a class="lm-hot" href="${esc(href(ds, r.lv))}" data-tip="${esc(r.lv)}|${ds}">${v}</a>` : '<span class="z">0</span>'}</td>`; }).join('')}</tr>`;
+          ${days.map((ds) => { const v = r.per[ds] || 0; return ds === today ? `<td class="lm-td"><span class="lm-n">${v}</span></td>` : `<td>${v ? `<button type="button" class="lm-hot" data-lv="${esc(r.lv)}" data-tip="${esc(r.lv)}|${ds}">${v}</button>` : '<span class="z">0</span>'}</td>`; }).join('')}</tr>`;
         const ppl = op ? r.people.map((p) => `<tr class="lm-p"><th class="lm-pn">${esc(p.name)}<span class="no">${esc(p.no)}</span></th><td class="lm-tc">${p.k}</td>
-          ${days.map((ds) => (ds === today ? '<td class="lm-td"></td>' : `<td>${p.d[ds] ? `<a class="lm-mks" href="${esc(href(ds, r.lv))}">${mkHtml(p.d[ds])}</a>` : ''}</td>`)).join('')}</tr>`).join('') : '';
+          ${days.map((ds) => (ds === today ? '<td class="lm-td"></td>' : `<td>${p.d[ds] ? `<span class="lm-mks">${mkHtml(p.d[ds])}</span>` : ''}</td>`)).join('')}</tr>`).join('') : '';
         return head + ppl;
       }).join('')}</tbody>
       <tfoot><tr><th class="lm-ln">合計</th><td class="lm-tc"><b class="lm-tot">${allPast}</b></td>${days.map((ds) => (ds === today ? `<td class="lm-td"><span class="lm-n">${tot[ds]}</span></td>` : `<td>${tot[ds] ? `<b class="lm-tot">${tot[ds]}</b>` : '<span class="z">0</span>'}</td>`)).join('')}</tr></tfoot></table></div>`;
   }
   function bindLocMatrix(body) {
-    body.querySelectorAll('tr.lm-loc').forEach((tr) => (tr.querySelector('th').onclick = () => { const lv = tr.dataset.lv; locOpen.has(lv) ? locOpen.delete(lv) : locOpen.add(lv); renderPanel(); }));
+    // 拠点名・件数を押すと、サマリの中でその拠点の人ごとの行を開く（ページは移らない）
+    const tog = (lv) => { locOpen.has(lv) ? locOpen.delete(lv) : locOpen.add(lv); const t = document.getElementById('hba-tip'); if (t) t.style.display = 'none'; renderPanel(); };
+    body.querySelectorAll('tr.lm-loc').forEach((tr) => (tr.querySelector('th').onclick = () => tog(tr.dataset.lv)));
+    body.querySelectorAll('button.lm-hot').forEach((b) => (b.onclick = () => tog(b.dataset.lv)));
     // カーソルを合わせたとき：①〜⑤の内訳と、人ごとの印・名前・状態
     let tip = document.getElementById('hba-tip');
     if (!tip) { tip = document.createElement('div'); tip.id = 'hba-tip'; document.body.appendChild(tip); }
@@ -995,7 +1000,7 @@
         const chip = (k, ch) => `<span class="tp-c" style="background:${MK_C[ch][0]};color:${MK_C[ch][1]}">${ch} ${o[k]}</span>`;
         tip.innerHTML = `<div class="tp-h"><b>${esc(locName(lv))}</b><span>${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）</span></div>
           <div class="tp-cs">${chip('off', '①')}${chip('start', '②')}${chip('brk', '③')}${chip('end', '④')}${chip('n', '⑤')}</div>
-          <div class="tp-l">${(o.pp || []).map((p) => `<div>${mkHtml(p.m)}<span class="tp-nm">${esc(p.name)}</span><span class="tp-st">${esc(p.st)}</span></div>`).join('')}</div>`;
+          <div class="tp-l">${ppOf(o).map((p) => `<div>${mkHtml(p.m)}<span class="tp-nm">${esc(p.name)}</span><span class="tp-st">${esc(p.st)}</span></div>`).join('')}</div>`;
         tip.style.display = 'block';
         const r = a.getBoundingClientRect();
         const x = Math.min(window.innerWidth - tip.offsetWidth - 8, r.right + 8), y = Math.min(window.innerHeight - tip.offsetHeight - 8, r.bottom + 4);
@@ -1095,7 +1100,7 @@
     if (lb) lb.onclick = async () => {
       if (S.sumByLoc) return;
       S.sumByLoc = true; saveSettings();
-      const stale = !Object.values(PEND.days || {}).some((c) => c.loc);
+      const stale = !Object.values(PEND.days || {}).some((c) => c.loc && Object.values(c.loc).some((o) => o.pp));
       // 初めて（または今日まだ）なら拠点を確かめ、拠点ごとの数を出すために全部読み直す
       if (S.sumByLoc && (LOCS.at !== ymd(new Date()) || stale) && !pendScanning) {
         pendScanning = true; renderPanel();
