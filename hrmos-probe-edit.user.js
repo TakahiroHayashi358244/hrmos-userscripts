@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HRMOS勤怠 修正画面の調査（読み取りのみ）
 // @namespace    https://gworker.jp/
-// @version      1.5.0
+// @version      1.6.0
 // @description  一括承認画面から修正画面の作りを調べて書き出す。「テスト送信」だけは、HRMOSが必ず断る値を1回送る
 // @match        https://p.ieyasu.co/*bulk_approvals*
 // @grant        none
@@ -283,6 +283,45 @@
       });
     }
     out.push('', '拠点ごとの( )は ①/②/③/④/⑤未承認 の順です');
+  });
+
+  // 区分番号：全ページの人の修正画面を読み、勤務区分の番号（日勤102・夜勤103など）を並べる（読み取りのみ）
+  mk('区分番号', async (out) => {
+    const pageUrl = (p) => { const u = new URL(location.href); u.searchParams.set('page', String(p)); return u.toString(); };
+    const all = []; let maxPage = 1;
+    for (let p = 1; p <= maxPage && p <= 30; p++) {
+      const doc = parse(await (await fetch(pageUrl(p), { credentials: 'include' })).text());
+      doc.querySelectorAll('a[href*="page="]').forEach((a) => { const n = parseInt(new URL(a.getAttribute('href'), location.origin).searchParams.get('page'), 10); if (n > maxPage && n < 100) maxPage = n; });
+      const trs = [...doc.querySelectorAll('#editGraphTable tr')].filter((tr) => tr.querySelector('td.cellName') && tr.querySelector('td.cellDate a[href*="/edit/"]'));
+      trs.forEach((tr) => all.push(tr));
+      if (!trs.length) break;
+    }
+    const t = (tr, c) => txt(tr.querySelector(`td.${c}`));
+    const opts = new Map(); const bySeg = {}; const lines = [];
+    for (let i = 0; i < all.length; i++) {
+      const tr = all[i];
+      const b0 = document.querySelector('#hba-probe-prog') || (() => { const d = document.createElement('div'); d.id = 'hba-probe-prog'; d.style.cssText = 'position:fixed;left:12px;bottom:56px;z-index:2147483646;background:#fff;border:1px solid #94a3b8;border-radius:6px;padding:4px 8px;font-size:12px'; document.body.appendChild(d); return d; })();
+      b0.textContent = `修正画面を読んでいます ${i + 1}/${all.length}`;
+      try {
+        const doc = parse(await (await fetch(new URL(tr.querySelector('td.cellDate a[href*="/edit/"]').getAttribute('href'), location.origin).href, { credentials: 'include' })).text());
+        const sel = doc.querySelector('#work_segment_id');
+        if (sel) [...sel.options].forEach((o) => { if (o.value) opts.set(o.value, txt(o)); });
+        const seg = sel ? sel.value : '?';
+        const st = t(tr, 'cellTime01'), en = t(tr, 'cellTime02');
+        const night = /翌/.test(en) || (parseInt((st.match(/(\d{1,2}):/) || [])[1] || '0', 10) >= 17);
+        const noPunch = !/\d/.test(st + en);
+        (bySeg[seg] = bySeg[seg] || { n: 0, night: 0, day: 0, none: 0 }).n++;
+        if (noPunch) bySeg[seg].none++; else if (night) bySeg[seg].night++; else bySeg[seg].day++;
+        lines.push(`${seg}　${empNo(tr)}　区分「${txt(tr.querySelector('td.cellKubun .item01'))}／${txt(tr.querySelector('td.cellKubun .item02'))}」 出勤「${st}」 退勤「${en}」${noPunch ? '　←打刻なし' : night ? '　←夜勤らしい' : ''}`);
+      } catch (e) { lines.push(`?　${empNo(tr)}　読めませんでした：${e.message}`); }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    document.getElementById('hba-probe-prog')?.remove();
+    out.push(`今の画面の条件：${location.search}`, `全${maxPage}ページ・${all.length}人`, '');
+    out.push('== 勤務区分の選択肢（番号:名前） ==', [...opts.entries()].map(([v, n]) => `${v}:${n}`).join(' | '), '');
+    out.push('== 区分番号ごとの人数（日勤らしい／夜勤らしい／打刻なし） ==');
+    Object.entries(bySeg).forEach(([k, v]) => out.push(`${k}（${opts.get(k) || '?'}）：${v.n}人　日勤 ${v.day}／夜勤 ${v.night}／打刻なし ${v.none}`));
+    out.push('', '== 一人ずつ（区分番号・社員番号） ==', ...lines);
   });
 
   // 4) 申請待ちの人の画面（読み取りのみ）
