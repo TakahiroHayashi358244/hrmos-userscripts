@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.41.1（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.41.2（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.41.1'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.41.2'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -938,6 +938,7 @@
   const SM_COLS = [['off', '① 休み', 's-off'], ['start', '② 出勤', 's-start'], ['brk', '③ 休憩', 's-brk'], ['end', '④ 退勤', 's-end'], ['n', '⑤ 未承認', 's-ok'], ['done', '承認済', 's-done']];
   /* ---- 拠点ごと（横一面）：縦に拠点、横に日付。拠点の行を押すと人ごとに開く ---- */
   const locOpen = new Set();
+  let autoLocScan = false;
   const MK_C = { '①': ['#efeafc', '#4c2f9e'], '②': ['#e3edfd', '#1e40af'], '③': ['#ddf3ee', '#0f5c4b'], '④': ['#fde9d6', '#8a4508'], '⑤': ['#fde2e2', '#9b1c1c'] };
   const mkHtml = (m) => [...m].map((ch) => `<span class="lm-mk" style="background:${MK_C[ch][0]};color:${MK_C[ch][1]}">${ch}</span>`).join('');
   const locName = (lv) => (lv === '?' ? '拠点不明' : (LOCS.names[lv] || lv));
@@ -1096,6 +1097,16 @@
     const pb = body.querySelector('.sm-pdf');
     if (pb) pb.onclick = () => printLocReport(list, today);
     if (wide) bindLocMatrix(body);
+    // 拠点ごとの表示で、人ごとの情報がまだない（古い読み込み結果）ときは、このページで1回だけ自動で全部読み直す
+    if (wide && !pendScanning && !autoLocScan && !Object.values(PEND.days || {}).some((c) => c.loc && Object.values(c.loc).some((o) => o.pp))) {
+      autoLocScan = true;
+      (async () => {
+        pendScanning = true; renderPanel();
+        try { if (LOCS.at !== ymd(new Date())) await buildLocMap(); } catch (e) { log(`拠点の確認に失敗：${e.message}`); }
+        pendScanning = false;
+        scanPend(true);
+      })();
+    }
     const lb = body.querySelector('.sm-loc-b');
     if (lb) lb.onclick = async () => {
       if (S.sumByLoc) return;
