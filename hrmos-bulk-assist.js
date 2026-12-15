@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.40.2（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.40.3（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.40.2'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.40.3'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -298,7 +298,7 @@
     if (u.searchParams.get('per')) return u.searchParams.get('per');
     const hasNext = !!document.querySelector('a[href*="page=2"]');
     const n = document.querySelectorAll('#editGraphTable tbody tr').length;
-    return hasNext && n ? String(n) : '50';
+    return hasNext && n >= 20 ? String(n) : '50';
   })();
   async function restoreCond() {
     try {
