@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.42.2（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.43.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.42.2'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.43.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -233,6 +233,14 @@
       // 予定は出勤なのに打刻が1つもない人 → ②休みの区分変更へ
       r.noShow = !r.approved && /出勤/.test(r.kubunActual) &&
         !r.startReg && !r.startPunch && !r.endReg && !r.endPunch;
+      // 当日：まだ来ていない人を休みにしない。いつもの出勤時刻より前なら「出勤前」
+      r.notYet = null; r.offUnsure = false;
+      if (r.noShow && isTodayPage) {
+        const b = baseOf(r.empNo);
+        const now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
+        if (b && isTime(b.time)) { if (nm < toMin(b.time) + 30) { r.notYet = b.time; r.noShow = false; } }
+        else r.offUnsure = true; // いつもの時刻が分からない人は、①にはするがチェックは付けない
+      }
       if (r.noShow) r.tab = 'off';
       computeSteps(r);
       if (r.tab === 'ok' && !r.ready) r.tab = 'startfirst';
@@ -926,7 +934,7 @@
     ROWS = allRows();
     // 初回は対象になる行にチェックを付けておく
     // 直す所が2つ以上ある人はチェックしない（1人ずつ確認する）
-    ROWS.filter((r) => (r.ready || (r.brk && r.brk.need) || (r.endFix && r.endFix.auto) || r.noShow) && fixCount(r) <= 1 && !(r.workId in rowState) && !checked.has('_init_' + r.workId)).forEach((r) => { checked.add(r.workId); checked.add('_init_' + r.workId); preSel.add(r.workId); });
+    ROWS.filter((r) => (r.ready || (r.brk && r.brk.need) || (r.endFix && r.endFix.auto) || (r.noShow && !r.offUnsure)) && fixCount(r) <= 1 && !(r.workId in rowState) && !checked.has('_init_' + r.workId)).forEach((r) => { checked.add(r.workId); checked.add('_init_' + r.workId); preSel.add(r.workId); });
     renderInline();
     applyFilter();
     renderBar();
@@ -1936,6 +1944,7 @@
       return `<span class="tg g">${esc(doneNote[r.workId] || '処理済')}</span>`;
     }
     if (r.approved) return '';
+    if (r.notYet) return `<span class="tg n">出勤前 ${esc(r.notYet)}</span>`;
     // 失敗の表示は列の幅に影響させない（項目の並びを崩さない）
     const errMsg = (m) => (/Failed to fetch|NetworkError|aborted/i.test(m || '') ? '通信できませんでした（時間切れの可能性）' : (m || 'ログ参照'));
     const err = rowState[r.workId] === 'err' ? `<span class="hc-err" title="${esc(errNote[r.workId] || '')}">失敗：${esc(errMsg(errNote[r.workId]))}</span>` : '';
