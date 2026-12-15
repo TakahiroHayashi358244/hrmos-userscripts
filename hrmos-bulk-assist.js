@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.40.3（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.40.4（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.40.3'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.40.4'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -502,12 +502,13 @@
         if (ds === pageDate) c = countRows(ROWS, true);
         else {
           // 承認されていない人（未申請・申請中）だけを読む。承認済は人数だけ数える
-          const r1 = await fetchDayRows(ds, { works_status: '1' }); await sleep(300);
-          const r2 = await fetchDayRows(ds, { works_status: '2' }); await sleep(300);
+          // 1ページ1人で数える読み方を先に済ませる（途中で止まっても、HRMOSに「1ページ1人」が残らないように）
           const total = await countDayTotal(ds); await sleep(300);
           // 対象外の人（管理監督者）は承認済の数にも入れない
           const mf = mgrFilter();
           const mgrN = mf ? await countDayTotal(ds, mf) : 0; if (mf) await sleep(300);
+          const r1 = await fetchDayRows(ds, { works_status: '1' }); await sleep(300);
+          const r2 = await fetchDayRows(ds, { works_status: '2' }); await sleep(300);
           c = countRows(r1.concat(r2));
           c.done = Math.max(0, total - mgrN - c.n); c.nm.done = [];
         }
