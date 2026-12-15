@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.41.9（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.42.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.41.9'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.42.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -738,6 +738,7 @@
   #hba-tip .tp-l{border-top:1px solid #eef0f3;padding-top:6px;display:flex;flex-direction:column;gap:3px}
   #hba-tip .tp-l>div{display:flex;align-items:center;gap:6px}
   #hba-tip .tp-st{margin-left:auto;color:#64748b}
+  #hba-tip .tp-no{margin-left:6px;color:#64748b;font-size:11px}
   #hba-body .sm-tbl tr.sm-sub td{font-size:12px;background:#fafbfc}
   #hba-body .sm-tbl tr.sm-sub td:first-child{padding-left:28px;color:#475569}
   #hba-body .sm-ask{margin:10px 16px;padding:10px 12px;border-radius:4px;background:#fffbeb;color:#92400e;display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -1010,7 +1011,7 @@
         const chip = (k, ch, lb) => `<span class="tp-c" style="background:${MK_C[ch][0]};color:${MK_C[ch][1]}">${ch} ${lb} ${o[k]}</span>`;
         tip.innerHTML = `<div class="tp-h"><b>${esc(locName(lv))}</b><span>${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）</span></div>
           <div class="tp-cs">${chip('off', '①', '休み')}${chip('start', '②', '出勤')}${chip('brk', '③', '休憩')}${chip('end', '④', '退勤')}${chip('n', '⑤', '未承認')}</div>
-          <div class="tp-l">${ppOf(o).map((p) => `<div>${mkHtml(p.m)}<span class="tp-nm">${esc(p.name)}</span><span class="tp-st">${esc([...p.m].map((ch) => MK_L[ch]).join('・'))}${p.st ? '（' + esc(p.st) + '）' : ''}</span></div>`).join('')}</div>`;
+          <div class="tp-l">${ppOf(o).map((p) => `<div>${mkHtml(p.m)}<span class="tp-nm">${esc(p.name)}${p.no ? `<span class="tp-no">${esc(p.no)}</span>` : ''}</span><span class="tp-st">${esc([...p.m].map((ch) => MK_L[ch]).join('・'))}${p.st ? '（' + esc(p.st) + '）' : ''}</span></div>`).join('')}</div>`;
         tip.style.display = 'block';
         const r = a.getBoundingClientRect();
         const x = Math.min(window.innerWidth - tip.offsetWidth - 8, r.right + 8), y = Math.min(window.innerHeight - tip.offsetHeight - 8, r.bottom + 4);
@@ -1122,7 +1123,8 @@
       lg.style.marginLeft = `${Math.max(12, d)}px`;
     });
     // 拠点ごとの表示で、人ごとの情報がまだない（古い読み込み結果）ときは、このページで1回だけ自動で全部読み直す
-    if (wide && !pendScanning && !autoLocScan && !Object.values(PEND.days || {}).some((c) => c.loc && Object.values(c.loc).some((o) => o.pp))) {
+    const lacksPP = Object.entries(PEND.days || {}).some(([ds, c]) => ds !== today && c.n > 0 && (!c.loc || Object.values(c.loc).some((o) => o.n && !(o.pp && o.pp.length))));
+    if (wide && !pendScanning && !autoLocScan && lacksPP) {
       autoLocScan = true;
       (async () => {
         pendScanning = true; renderPanel();
@@ -1135,7 +1137,7 @@
     if (lb) lb.onclick = async () => {
       if (S.sumByLoc) return;
       S.sumByLoc = true; saveSettings();
-      const stale = !Object.values(PEND.days || {}).some((c) => c.loc && Object.values(c.loc).some((o) => o.pp));
+      const stale = Object.entries(PEND.days || {}).some(([ds, c]) => c.n > 0 && (!c.loc || Object.values(c.loc).some((o) => o.n && !(o.pp && o.pp.length))));
       // 初めて（または今日まだ）なら拠点を確かめ、拠点ごとの数を出すために全部読み直す
       if (S.sumByLoc && (LOCS.at !== ymd(new Date()) || stale) && !pendScanning) {
         pendScanning = true; renderPanel();
