@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.41.8（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.41.9（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.41.8'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.41.9'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -505,7 +505,7 @@
         const ds = need[i];
         setStatus(`未承認を確認中 ${ds.slice(5).replace('-', '/')}（${i + 1}/${need.length}日）`);
         let c;
-        if (ds === pageDate) c = countRows(ROWS, true);
+        if (ds === pageDate && rowsComplete()) c = countRows(ROWS, true);
         else {
           // 承認されていない人（未申請・申請中）だけを読む。承認済は人数だけ数える
           // 1ページ1人で数える読み方を先に済ませる（途中で止まっても、HRMOSに「1ページ1人」が残らないように）
@@ -528,8 +528,10 @@
     finally { pendScanning = false; setStatus(''); drawDays(); renderBar(); restoreCond(); }
   }
   // 今開いている日は表の内容で数え直す
+  // 開いている日の全ページを読み終えたか（途中なら、表から数えると少なく出る）
+  const rowsComplete = () => pagesInfo.loaded || pageCount() <= 1;
   function syncPendToday() {
-    if (!pageDate || !PEND.days || !(pageDate in PEND.days)) return;
+    if (!pageDate || !PEND.days || !(pageDate in PEND.days) || !rowsComplete()) return;
     PEND.days[pageDate] = countRows(ROWS, true); savePend();
   }
   const pendDayCount = () => Object.values(PEND.days || {}).filter((c) => c.n > 0).length;
