@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.39.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.40.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.39.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.40.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1777,6 +1777,14 @@
   }
 
   // 備考の見出しに「全て選択」「選択を承認」を置く
+  // ページ全体の縮小（ブラウザの拡大縮小と同じ見え方）。PCごとに覚える
+  let pageZoom = (() => { const z = parseFloat(localStorage.getItem('hba_zoom') || '1'); return z > 0.5 && z <= 1 ? z : 1; })();
+  const setZoom = (z) => {
+    pageZoom = z;
+    document.documentElement.style.zoom = z < 1 ? String(z) : '';
+    localStorage.setItem('hba_zoom', String(z));
+  };
+  if (pageZoom < 1) setZoom(pageZoom);
   function renderHead() {
     const table = document.getElementById('editGraphTable');
     if (!table) return;
@@ -1828,9 +1836,8 @@
         const over = Math.max(right - edge, x.scrollWidth - x.clientWidth);
         if (over > need) need = over;
       });
-      // 画面が狭くて入りきらないPCでは「狭い表示」に切り替える（チェックと［承認］を項目の下の段に出す）。一度切り替えたらそのページでは戻さない
-      const tbl = document.getElementById('editGraphTable');
-      if (need > 1 && tbl && !tbl.classList.contains('hba-narrow')) { tbl.classList.add('hba-narrow'); requestAnimationFrame(() => renderHead()); return; }
+      // 画面が狭くて入りきらないPCでは、ページ全体を少しずつ縮小して、同じ並びのまま収める（縮小率はこのPCに覚える）
+      if (need > 1 && pageZoom > 0.6) { setZoom(Math.round((pageZoom - 0.05) * 100) / 100); requestAnimationFrame(() => renderHead()); return; }
       // 合わせる相手のボタンがないときは寄せない。見出しの枠からはみ出さないよう上限も付ける
       const act = shown('#editGraphTable .hba-act button')[0];
       const g = box.querySelector('.hg-reg'), ga = box.querySelector('.hg-app');
