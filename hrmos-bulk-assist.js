@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.41.7（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.41.8（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.41.7'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.41.8'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -725,7 +725,7 @@
   #hba-body .lm .lm-mks{display:inline-flex;gap:2px;text-decoration:none}
   #hba-body .lm tfoot th,#hba-body .lm tfoot td{background:#fafbfc;border-top:1px solid #d9dde3;border-bottom:0}
   .lm-mk{display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border-radius:4px;font-size:12px}
-  #hba-body .lm-lg{display:flex;gap:16px;justify-content:flex-end;align-items:center;padding:4px 4px 8px;font-size:12px;color:#374151}
+  #hba-body .lm-lg{display:flex;gap:16px;align-items:center;font-size:12px;color:#374151;white-space:nowrap}
   #hba-body .lm-lgi{display:inline-flex;align-items:center;gap:5px}
   .lm-mk.lb{width:auto;padding:0 6px;white-space:nowrap}
   #hba-body .lm .lm-mks{flex-wrap:wrap;justify-content:center}
@@ -978,8 +978,7 @@
     const href = (ds, lv) => { const u = new URL(dayUrl(ds)); if (lv !== '?') u.searchParams.set('lodgment', lv); return u.toString(); };
     const tot = {}; days.forEach((ds) => (tot[ds] = rows.reduce((n, r) => n + (r.per[ds] || 0), 0)));
     const allPast = rows.reduce((n, r) => n + r.past, 0);
-    const legend = `<div class="lm-lg">${['①', '②', '③', '④', '⑤'].map((ch) => `<span class="lm-lgi">${mkHtml(ch)}${MK_L[ch]}</span>`).join('')}</div>`;
-    return `<div class="lm-wrap">${legend}<table class="lm"><thead><tr><th class="lm-ln">拠点</th><th class="lm-tc">当日以外</th>${days.map(dh).join('')}</tr></thead><tbody>
+    return `<div class="lm-wrap"><table class="lm"><thead><tr><th class="lm-ln">拠点</th><th class="lm-tc">当日以外</th>${days.map(dh).join('')}</tr></thead><tbody>
       ${rows.map((r) => {
         const op = locOpen.has(r.lv) && r.people.length;
         const head = `<tr class="lm-loc ${op ? 'op' : ''}" data-lv="${esc(r.lv)}"><th class="lm-ln">${r.people.length ? `<span class="lm-cv">${op ? '▾' : '▸'}</span>` : '<span class="lm-cv"></span>'}${esc(locName(r.lv))}</th>
@@ -1078,6 +1077,7 @@
     body.innerHTML = `
       <div class="sm-top">
         <div class="sm-left ${PEND.at ? (left ? 'ng' : 'ok') : ''}"><span>当日以外の未承認</span><b>${PEND.at ? left : '-'}</b><span>件</span></div>
+        ${wide ? `<div class="lm-lg">${['①', '②', '③', '④', '⑤'].map((ch) => `<span class="lm-lgi">${mkHtml(ch)}${MK_L[ch]}</span>`).join('')}</div>` : ''}
         <span class="sm-at">${pendScanning ? esc(statusText) : atTxt}</span>
         ${isAllLoc() ? `<span class="sm-seg"><button type="button" class="sm-day-b ${S.sumByLoc ? '' : 'on'}">日付ごと</button><button type="button" class="sm-loc-b ${S.sumByLoc ? 'on' : ''}">拠点ごと</button></span>${S.sumByLoc ? '<button type="button" class="sm-pdf">PDF出力</button>' : ''}` : ''}
       </div>
@@ -1110,6 +1110,15 @@
     const pb = body.querySelector('.sm-pdf');
     if (pb) pb.onclick = () => printLocReport(list, today);
     if (wide) bindLocMatrix(body);
+    // 凡例は「当日以外の未承認」と同じ行に置き、当日の次の日（表の2つ目の日付）の列から始める
+    if (wide) requestAnimationFrame(() => {
+      const lg = body.querySelector('.sm-top .lm-lg');
+      const th = body.querySelector('table.lm thead th.lm-td + th');
+      if (!lg || !th) return;
+      lg.style.marginLeft = '0px';
+      const d = th.getBoundingClientRect().left - lg.getBoundingClientRect().left;
+      lg.style.marginLeft = `${Math.max(12, d)}px`;
+    });
     // 拠点ごとの表示で、人ごとの情報がまだない（古い読み込み結果）ときは、このページで1回だけ自動で全部読み直す
     if (wide && !pendScanning && !autoLocScan && !Object.values(PEND.days || {}).some((c) => c.loc && Object.values(c.loc).some((o) => o.pp))) {
       autoLocScan = true;
