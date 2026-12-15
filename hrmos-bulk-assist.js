@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.42.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.42.1（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.42.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.42.1'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -466,8 +466,9 @@
         if (F.n(r) && r.name) o.nm.push(r.name);
         // 人ごと：直す所を①〜④の印で、直す所がなく承認だけ残っている人は⑤
         if (F.n(r) || F.off(r) || F.start(r) || F.brk(r) || F.end(r)) {
+          // 理由の番号（①〜④）に、まだ承認されていなければ⑤も付ける（休みで未承認なら①⑤）
           let m = (F.off(r) ? '①' : '') + (F.start(r) ? '②' : '') + (F.brk(r) ? '③' : '') + (F.end(r) ? '④' : '');
-          if (!m) m = '⑤';
+          if (F.n(r) || !m) m += '⑤';
           (o.pp = o.pp || []).push({ no: r.empNo, name: r.name, m, st: r.canApprove ? '申請中' : '申請待ち' });
         }
       });
@@ -953,7 +954,7 @@
   const mkLabel = (m) => [...m].map((ch) => `<span class="lm-mk lb" style="background:${MK_C[ch][0]};color:${MK_C[ch][1]}">${ch} ${MK_L[ch]}</span>`).join('');
   const locName = (lv) => (lv === '?' ? '拠点不明' : (LOCS.names[lv] || lv));
   // 人ごとの印がない古い読み込み結果でも、名前だけは出す（印は⑤）
-  const ppOf = (o) => (o.pp && o.pp.length ? o.pp : (o.nm || []).map((name) => ({ no: '', name, m: '⑤', st: '' })));
+  const ppOf = (o) => (o.pp && o.pp.length ? o.pp.map((p) => (p.m.includes('⑤') ? p : Object.assign({}, p, { m: p.m + '⑤' }))) : (o.nm || []).map((name) => ({ no: '', name, m: '⑤', st: '' })));
   // 表に出す材料：拠点ごとの日別の数と、人ごとの日別の印
   function locModel(list, today) {
     const days = list.map(([ds]) => ds);
