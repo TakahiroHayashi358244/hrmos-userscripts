@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HRMOS勤怠 修正画面の調査（読み取りのみ）
 // @namespace    https://gworker.jp/
-// @version      1.3.0
+// @version      1.4.0
 // @description  一括承認画面から修正画面の作りを調べて書き出す。「テスト送信」だけは、HRMOSが必ず断る値を1回送る
 // @match        https://p.ieyasu.co/*bulk_approvals*
 // @grant        none
@@ -211,6 +211,48 @@
       }
     }
     out.push('', `今の画面のURLの条件：${location.search}`);
+  });
+
+  // 条件：裏で別の条件で読むと、HRMOSがその条件を覚えるかを調べる（最後に元の条件で読み直して戻す）
+  mk('条件', async (out) => {
+    const load = async (mod) => {
+      const u = new URL(location.href); u.searchParams.delete('page'); mod(u);
+      const doc = parse(await (await fetch(u.toString(), { credentials: 'include' })).text());
+      const n = [...doc.querySelectorAll('#editGraphTable tr')].filter((tr) => tr.querySelector('td.cellName')).length;
+      let maxPage = 1;
+      doc.querySelectorAll('a[href*="page="]').forEach((a) => { const k = parseInt(new URL(a.getAttribute('href'), location.origin).searchParams.get('page'), 10); if (k > maxPage && k < 100000) maxPage = k; });
+      const sel = (nm) => { const s = doc.querySelector(`select[name="${nm}"]`); return s ? `${s.value}:${txt(s.selectedOptions[0])}` : '(なし)'; };
+      return { n, maxPage, lod: sel('lodgment'), st: sel('works_status'), url: u.search };
+    };
+    const fmt = (r) => `1ページ目 ${r.n}人・全${r.maxPage}ページ・拠点 ${r.lod}・申請状況 ${r.st}`;
+    out.push(`今のURLの条件：${location.search}`, '');
+    out.push('== 検索欄（画面の今の値） ==');
+    document.querySelectorAll('form select, form input[type="text"], form input[type="hidden"]').forEach((el) => { if (el.name && !/token|utf8/.test(el.name)) out.push(`${el.tagName.toLowerCase()} name=${el.name} 値=${el.value}${el.tagName === 'SELECT' ? '（' + txt(el.selectedOptions[0]) + '）' : ''}`); });
+    const per0 = new URL(location.href).searchParams.get('per');
+    out.push('', '== 表示件数を覚えるか ==');
+    const a = await load((u) => u.searchParams.delete('per'));
+    out.push(`1) URLに表示件数なし：${fmt(a)}`);
+    const b = await load((u) => u.searchParams.set('per', '7'));
+    out.push(`2) 表示件数=7で読む：${fmt(b)}`);
+    const c = await load((u) => u.searchParams.delete('per'));
+    out.push(`3) もう一度URLに表示件数なし：${fmt(c)}　→ ${c.n === 7 ? 'HRMOSは表示件数を覚える' : '覚えない'}`);
+    const d = await load((u) => { u.searchParams.delete('per'); u.searchParams.delete('search'); });
+    out.push(`4) 表示件数なし・search=1もなし：${fmt(d)}`);
+    out.push('', '== 拠点を覚えるか ==');
+    const ls = document.querySelector('select[name="lodgment"]');
+    const lod0 = new URL(location.href).searchParams.get('lodgment');
+    if (ls) {
+      const other = [...ls.options].find((o) => o.value && o.value !== (lod0 || ls.value));
+      if (other) {
+        const e = await load((u) => u.searchParams.set('lodgment', other.value));
+        out.push(`5) 拠点=${other.value}:${txt(other)} で読む：${fmt(e)}`);
+        const f = await load((u) => u.searchParams.delete('lodgment'));
+        out.push(`6) URLに拠点なし：${fmt(f)}　→ ${f.lod.startsWith(other.value + ':') ? 'HRMOSは拠点を覚える' : '覚えない'}`);
+      }
+    } else out.push('拠点の選択欄（name=lodgment）が見つかりません');
+    // 元に戻す：今のURLの条件に、表示件数を付けて読み直す
+    const back = await load((u) => { if (!per0) u.searchParams.set('per', String(a.n >= 20 ? a.n : 50)); });
+    out.push('', `== 元に戻した ==`, `${fmt(back)}（${back.url}）`);
   });
 
   // 4) 申請待ちの人の画面（読み取りのみ）
