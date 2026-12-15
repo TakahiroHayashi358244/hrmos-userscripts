@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.37.7（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.38.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.37.7'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.38.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1541,6 +1541,14 @@
   .hba-in{gap:3px !important}
   .hba-in label.hsel input{width:12px !important;height:12px !important}
   .hba-in label.hsel.hsp{visibility:hidden}
+  /* 狭い表示：幅に合わせて折り返し、チェックと［承認］は下の段の右に出す */
+  #editGraphTable.hba-narrow td.cellMemo .hba-in{flex-wrap:wrap !important;width:auto !important;min-width:0 !important;row-gap:3px !important}
+  #editGraphTable.hba-narrow td.cellMemo .hba-act{margin-left:auto}
+  #editGraphTable.hba-narrow .hba-in .hc-c{min-width:0 !important}
+  #editGraphTable.hba-narrow .hba-in select.hbk{width:84px !important;min-width:84px !important}
+  #editGraphTable.hba-narrow .hba-in input.t{width:42px !important}
+  #editGraphTable.hba-narrow th .hba-head{flex-direction:column;align-items:flex-end;margin-right:0 !important}
+  #editGraphTable.hba-narrow th .hba-head .hg{margin:0 !important}
   .hba-in .hc-err{grid-column:1/-1;width:0;min-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;line-height:16px;color:#b42318}
   .hba-in .tg.hbz{color:#64748b !important;background:#f1f5f9 !important}
   th .hba-head{gap:3px !important}
@@ -1758,7 +1766,9 @@
         const over = Math.max(right - edge, x.scrollWidth - x.clientWidth);
         if (over > need) need = over;
       });
-      if (need > 1) { const w = th.getBoundingClientRect().width + need + 8; th.style.width = th.style.minWidth = `${Math.ceil(w)}px`; }
+      // 画面が狭くて入りきらないPCでは「狭い表示」に切り替える（チェックと［承認］を項目の下の段に出す）。一度切り替えたらそのページでは戻さない
+      const tbl = document.getElementById('editGraphTable');
+      if (need > 1 && tbl && !tbl.classList.contains('hba-narrow')) { tbl.classList.add('hba-narrow'); requestAnimationFrame(() => renderHead()); return; }
       // 合わせる相手のボタンがないときは寄せない。見出しの枠からはみ出さないよう上限も付ける
       const act = shown('#editGraphTable .hba-act button')[0];
       const g = box.querySelector('.hg-reg'), ga = box.querySelector('.hg-app');
