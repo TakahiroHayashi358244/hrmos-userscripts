@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.38.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.39.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.38.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.39.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -372,6 +372,32 @@
     return false;
   }
   // 日ごとの数：帯と同じ①〜⑤・承認済と、未承認（承認していない人）
+  /* ---- 全拠点のとき、拠点ごとに数える ---- */
+  // 拠点の選択欄（URLの lodgment）。空＝全拠点
+  const isAllLoc = () => { const u = new URL(location.href); return u.searchParams.has('lodgment') ? !u.searchParams.get('lodgment') : !!document.querySelector('select[name="lodgment"]') && !document.querySelector('select[name="lodgment"]').value; };
+  const LS_LOC = 'hba_locmap_v1';
+  let LOCS = (() => { try { return JSON.parse(localStorage.getItem(LS_LOC) || 'null'); } catch (e) { return null; } })() || { map: {}, names: {}, at: '' };
+  // 拠点ごとに、今開いている日の一覧を読み、社員番号→拠点を覚える
+  async function buildLocMap() {
+    const sel = document.querySelector('select[name="lodgment"]');
+    if (!sel || !pageDate) throw new Error('拠点の選択欄が見つかりません');
+    const opts = [...sel.options].filter((o) => o.value);
+    const map = Object.assign({}, LOCS.map), names = {};
+    for (let i = 0; i < opts.length; i++) {
+      const o = opts[i];
+      names[o.value] = (o.textContent || '').trim();
+      setStatus(`拠点を確認中 ${names[o.value]}（${i + 1}/${opts.length}）`);
+      const q = { per: '500', works_status: '', lodgment: o.value };
+      const take = (doc) => doc.querySelectorAll('#editGraphTable td.cellName').forEach((td) => { const no = (td.childNodes[0]?.textContent || '').trim(); if (no) map[no] = o.value; });
+      const doc = await fetchDoc(dayQuery(pageDate, q)); take(doc);
+      const pc = maxPageOf(doc);
+      for (let p = 2; p <= pc; p++) { await sleep(300); take(await fetchDoc(dayQuery(pageDate, q, p))); }
+      await sleep(300);
+    }
+    LOCS = { map, names, at: ymd(new Date()) };
+    localStorage.setItem(LS_LOC, JSON.stringify(LOCS));
+    setStatus('');
+  }
   const countRows = (rows0, live = false) => {
     const rows = rows0.filter((r) => !r.mgr);
     const nd = (r) => !live || rowState[r.workId] !== 'done';
@@ -390,6 +416,16 @@
     Object.entries(F).forEach(([k, f]) => { const g = rows.filter(f); c[k] = g.length; nm[k] = g.map((r) => r.name).filter(Boolean); });
     c.wait = rows.filter((r) => !ap(r) && !r.canApprove).length;
     c.nm = nm;
+    // 全拠点のときは拠点ごとの数も残す（拠点が分からない人は「?」）
+    if (isAllLoc() && Object.keys(LOCS.map).length) {
+      c.loc = {};
+      rows.forEach((r) => {
+        const l = LOCS.map[r.empNo] || '?';
+        const o = (c.loc[l] = c.loc[l] || { off: 0, start: 0, brk: 0, end: 0, n: 0, nm: [] });
+        ['off', 'start', 'brk', 'end', 'n'].forEach((k) => { if (F[k](r)) o[k]++; });
+        if (F.n(r) && r.name) o.nm.push(r.name);
+      });
+    }
     return c;
   };
   // ほかの日の表を読むときは、その日が当日かどうかで判定を切り替える
@@ -611,6 +647,10 @@
   #hba-body .sm-left.ng b{color:#dc2626}
   #hba-body .sm-left.ok b{color:#16a34a}
   #hba-body .sm-at{margin-left:auto;color:#888;font-size:12px}
+  #hba-body .sm-loc-b{height:26px;padding:0 10px;border:1px solid #cbd5e1;border-radius:4px;background:#fff;color:#334155;font-size:12px;cursor:pointer;white-space:nowrap}
+  #hba-body .sm-loc-b.on{background:#e8f0fe;border-color:#93b4f5;color:#1d4ed8}
+  #hba-body .sm-tbl tr.sm-sub td{font-size:12px;background:#fafbfc}
+  #hba-body .sm-tbl tr.sm-sub td:first-child{padding-left:28px;color:#475569}
   #hba-body .sm-ask{margin:10px 16px;padding:10px 12px;border-radius:4px;background:#fffbeb;color:#92400e;display:flex;align-items:center;justify-content:space-between;gap:10px}
   #hba-body .sm-ask span{display:flex;gap:6px}
   #hba-body table.sm-tbl{width:100%}
@@ -825,6 +865,7 @@
       <div class="sm-top">
         <div class="sm-left ${PEND.at ? (left ? 'ng' : 'ok') : ''}"><span>当日以外の未承認</span><b>${PEND.at ? left : '-'}</b><span>件</span></div>
         <span class="sm-at">${pendScanning ? esc(statusText) : atTxt}</span>
+        ${isAllLoc() ? `<button type="button" class="sm-loc-b ${S.sumByLoc ? 'on' : ''}" title="全拠点のとき、日ごとに拠点別の数も出します">拠点ごと</button>` : ''}
       </div>
       ${pendAsk && !pendScanning ? (() => { const t = pendTargets(false); return `<div class="sm-ask">${t.need.length}日分を読み込みます。${t.need.length > 3 ? 'HRMOSが重いと数分かかります。' : ''}<span><button type="button" class="p sm-go" title="まだ読んでいない日・未承認が残っていた日・昨日と今日だけを読み直します（${t.need.length}日分）">更新</button>${t.need.length < t.all.length ? `<button type="button" class="sm-all" title="さかのぼる日数の${t.all.length}日分をすべて読み直します。過去の日の承認取消などもこれで反映されます">全て読込</button>` : ''}<button type="button" class="sm-no">やめる</button></span></div>`; })() : ''}
       ${list.length ? `<table class="sm-tbl"><thead><tr><th>日付</th>${SM_COLS.map(([, l, c]) => `<th class="${c}">${l}</th>`).join('')}</tr></thead><tbody>
@@ -836,15 +877,36 @@
             if (v === undefined) return '<td>-</td>';
             return `<td${v && c.nm && c.nm[k] && c.nm[k].length ? ` title="${esc(c.nm[k].join('\n'))}"` : ''}>${v && k !== 'done' ? `<b class="hot">${v}</b>` : `<span class="${v ? '' : 'z'}">${v}</span>`}</td>`;
           };
+          // 拠点ごと：その日に未承認などがある拠点だけ、下に1行ずつ出す。押すとその拠点のその日に移る
+          const subs = S.sumByLoc && isAllLoc() && c.loc ? Object.entries(c.loc).filter(([, o]) => o.n || o.off || o.start || o.brk || o.end)
+            .sort((a, b) => b[1].n - a[1].n).map(([lv, o]) => {
+              const u = new URL(dayUrl(ds)); if (lv !== '?') u.searchParams.set('lodgment', lv);
+              const sc = (k) => (o[k] ? `<b class="hot">${o[k]}</b>` : '<span class="z">0</span>');
+              return `<tr class="sm-sub" data-href="${esc(u.toString())}"><td>${esc(lv === '?' ? '拠点不明' : (LOCS.names[lv] || lv))}</td>${['off', 'start', 'brk', 'end'].map((k) => `<td>${sc(k)}</td>`).join('')}<td${o.nm.length ? ` title="${esc(o.nm.join('\n'))}"` : ''}>${sc('n')}</td><td></td></tr>`;
+            }).join('') : '';
           return `<tr class="${cls}" data-href="${esc(dayUrl(ds))}"><td>${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）${ds === today ? '<span class="sm-tag">当日</span>' : ''}</td>
-            ${SM_COLS.map(([k]) => cell(k)).join('')}</tr>`;
+            ${SM_COLS.map(([k]) => cell(k)).join('')}</tr>${subs}`;
         }).join('')}</tbody></table>` : ''}`;
     const go = body.querySelector('.sm-go'), no = body.querySelector('.sm-no'), allb = body.querySelector('.sm-all');
     if (allb) allb.onclick = () => { pendAsk = false; scanPend(true); };
     if (go) go.onclick = () => { pendAsk = false; scanPend(); };
     if (no) no.onclick = () => { pendAsk = false; renderPanel(); };
+    const lb = body.querySelector('.sm-loc-b');
+    if (lb) lb.onclick = async () => {
+      S.sumByLoc = !S.sumByLoc; saveSettings();
+      const stale = !Object.values(PEND.days || {}).some((c) => c.loc);
+      // 初めて（または今日まだ）なら拠点を確かめ、拠点ごとの数を出すために全部読み直す
+      if (S.sumByLoc && (LOCS.at !== ymd(new Date()) || stale) && !pendScanning) {
+        pendScanning = true; renderPanel();
+        try { await buildLocMap(); } catch (e) { log(`拠点の確認に失敗：${e.message}`); }
+        pendScanning = false;
+        scanPend(true);
+        return;
+      }
+      renderPanel();
+    };
     body.querySelectorAll('tr[data-href]').forEach((tr) => (tr.onclick = () => {
-      if (tr.classList.contains('cur')) { panel.classList.remove('open'); return; }
+      if (tr.classList.contains('cur') && !tr.classList.contains('sm-sub')) { panel.classList.remove('open'); return; }
       location.href = tr.dataset.href;
     }));
   }
