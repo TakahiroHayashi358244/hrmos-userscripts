@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.40.1（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.40.2（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.40.1'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.40.2'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -328,7 +328,28 @@
     return u.toString();
   };
   // 一覧を条件付きで読む。失敗したら少し待って2回までやり直す
+  // HRMOSは一覧の検索条件（表示件数・拠点・申請状況など）を覚えるため、裏で条件を変えて読んだあとは元の条件で読み直して戻す
+  const ORIG_LIST_URL = (() => {
+    const u = new URL(location.href);
+    const fm = document.querySelector('select[name="lodgment"]')?.form;
+    if (fm) [...fm.elements].forEach((el) => {
+      if (!el.name || /^(utf8|authenticity_token|commit)$/.test(el.name) || el.type === 'submit' || el.type === 'button') return;
+      if ((el.type === 'checkbox' || el.type === 'radio') && !el.checked) return;
+      u.searchParams.set(el.name, el.value);
+    });
+    let per = u.searchParams.get('per') || document.querySelector('select[name="per"]')?.value || '';
+    if (!per || per === '1' || per === '500') per = '50';
+    u.searchParams.set('per', per);
+    u.searchParams.delete('page');
+    return u.toString();
+  })();
+  let restoreTimer = null;
+  const scheduleRestore = () => {
+    clearTimeout(restoreTimer);
+    restoreTimer = setTimeout(() => { fetch(ORIG_LIST_URL, { credentials: 'include' }).catch(() => {}); }, 1500);
+  };
   async function fetchDoc(url) {
+    if (/bulk_approvals/.test(url)) scheduleRestore();
     for (let k = 0; ; k++) {
       try {
         const res = await fetch(url, { credentials: 'include' });
