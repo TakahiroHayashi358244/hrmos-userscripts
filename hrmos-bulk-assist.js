@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.41.2（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.41.3（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.41.2'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.41.3'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -725,7 +725,7 @@
   #hba-body .lm .lm-mks{display:inline-flex;gap:2px;text-decoration:none}
   #hba-body .lm tfoot th,#hba-body .lm tfoot td{background:#fafbfc;border-top:1px solid #d9dde3;border-bottom:0}
   .lm-mk{display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border-radius:4px;font-size:12px}
-  #hba-tip{position:fixed;z-index:100000;display:none;min-width:220px;max-width:300px;background:#fff;border:1px solid #d9dde3;border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.14);padding:10px 12px;font-size:12px;color:#374151;pointer-events:none}
+  #hba-tip{position:fixed;z-index:100000;display:none;min-width:260px;max-width:360px;background:#fff;border:1px solid #d9dde3;border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.14);padding:10px 12px;font-size:12px;color:#374151;pointer-events:none}
   #hba-tip .tp-h{display:flex;justify-content:space-between;gap:12px;margin-bottom:6px}#hba-tip .tp-h b{font-size:13px;color:#111827}
   #hba-tip .tp-cs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px}
   #hba-tip .tp-c{padding:0 6px;border-radius:4px}
@@ -940,6 +940,7 @@
   const locOpen = new Set();
   let autoLocScan = false;
   const MK_C = { '①': ['#efeafc', '#4c2f9e'], '②': ['#e3edfd', '#1e40af'], '③': ['#ddf3ee', '#0f5c4b'], '④': ['#fde9d6', '#8a4508'], '⑤': ['#fde2e2', '#9b1c1c'] };
+  const MK_L = { '①': '休み', '②': '出勤', '③': '休憩', '④': '退勤', '⑤': '未承認' };
   const mkHtml = (m) => [...m].map((ch) => `<span class="lm-mk" style="background:${MK_C[ch][0]};color:${MK_C[ch][1]}">${ch}</span>`).join('');
   const locName = (lv) => (lv === '?' ? '拠点不明' : (LOCS.names[lv] || lv));
   // 人ごとの印がない古い読み込み結果でも、名前だけは出す（印は⑤）
@@ -998,10 +999,10 @@
         const o = PEND.days[ds] && PEND.days[ds].loc && PEND.days[ds].loc[lv];
         if (!o) return;
         const d = new Date(ds + 'T00:00:00');
-        const chip = (k, ch) => `<span class="tp-c" style="background:${MK_C[ch][0]};color:${MK_C[ch][1]}">${ch} ${o[k]}</span>`;
+        const chip = (k, ch, lb) => `<span class="tp-c" style="background:${MK_C[ch][0]};color:${MK_C[ch][1]}">${ch} ${lb} ${o[k]}</span>`;
         tip.innerHTML = `<div class="tp-h"><b>${esc(locName(lv))}</b><span>${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）</span></div>
-          <div class="tp-cs">${chip('off', '①')}${chip('start', '②')}${chip('brk', '③')}${chip('end', '④')}${chip('n', '⑤')}</div>
-          <div class="tp-l">${ppOf(o).map((p) => `<div>${mkHtml(p.m)}<span class="tp-nm">${esc(p.name)}</span><span class="tp-st">${esc(p.st)}</span></div>`).join('')}</div>`;
+          <div class="tp-cs">${chip('off', '①', '休み')}${chip('start', '②', '出勤')}${chip('brk', '③', '休憩')}${chip('end', '④', '退勤')}${chip('n', '⑤', '未承認')}</div>
+          <div class="tp-l">${ppOf(o).map((p) => `<div>${mkHtml(p.m)}<span class="tp-nm">${esc(p.name)}</span><span class="tp-st">${esc([...p.m].map((ch) => MK_L[ch]).join('・'))}${p.st ? '（' + esc(p.st) + '）' : ''}</span></div>`).join('')}</div>`;
         tip.style.display = 'block';
         const r = a.getBoundingClientRect();
         const x = Math.min(window.innerWidth - tip.offsetWidth - 8, r.right + 8), y = Math.min(window.innerHeight - tip.offsetHeight - 8, r.bottom + 4);
