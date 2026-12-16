@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HRMOS勤怠 修正画面の調査（読み取りのみ）
 // @namespace    https://gworker.jp/
-// @version      1.6.0
+// @version      1.7.0
 // @description  一括承認画面から修正画面の作りを調べて書き出す。「テスト送信」だけは、HRMOSが必ず断る値を1回送る
 // @match        https://p.ieyasu.co/*bulk_approvals*
 // @grant        none
@@ -322,6 +322,28 @@
     out.push('== 区分番号ごとの人数（日勤らしい／夜勤らしい／打刻なし） ==');
     Object.entries(bySeg).forEach(([k, v]) => out.push(`${k}（${opts.get(k) || '?'}）：${v.n}人　日勤 ${v.day}／夜勤 ${v.night}／打刻なし ${v.none}`));
     out.push('', '== 一人ずつ（区分番号・社員番号） ==', ...lines);
+  });
+
+  // 表の作り：見出しの列と、1行目のセルの幅・属性（勤怠グラフをどう細くできるかを調べる。読み取りのみ）
+  mk('表の作り', async (out) => {
+    const T = document.getElementById('editGraphTable');
+    if (!T) { out.push('表が見つかりません'); return; }
+    const cs = (el) => getComputedStyle(el);
+    const w = (el) => Math.round(el.getBoundingClientRect().width);
+    out.push(`画面 ${innerWidth}px　表 ${w(T)}px　table-layout:${cs(T).tableLayout}　style="${T.getAttribute('style') || ''}"`);
+    let p = T.parentElement; for (let i = 0; i < 4 && p; i++, p = p.parentElement) out.push(`親${i + 1}：<${p.tagName.toLowerCase()} class="${p.className}"> 幅${w(p)}px overflow-x:${cs(p).overflowX} style="${p.getAttribute('style') || ''}"`);
+    out.push('', `colgroup：${T.querySelectorAll('col').length}個 ${[...T.querySelectorAll('col')].slice(0, 40).map((c) => c.getAttribute('style') || c.getAttribute('width') || '-').join(' | ')}`);
+    T.querySelectorAll('thead tr, tr:has(th)').forEach((tr, i) => { if (i > 2) return; out.push('', `== 見出し${i + 1}行目 ==`); tr.querySelectorAll('th').forEach((th) => out.push(`th「${txt(th).slice(0, 12)}」 class="${th.className}" colspan=${th.colSpan} 幅${w(th)}px css幅${cs(th).width} style="${(th.getAttribute('style') || '').slice(0, 80)}"`)); });
+    const tr = [...T.querySelectorAll('tr')].find((r) => r.querySelector('td.cellName'));
+    if (tr) {
+      out.push('', '== 1行目のセル ==');
+      tr.querySelectorAll(':scope > td').forEach((td) => {
+        const c = td.firstElementChild;
+        out.push(`td class="${td.className}" colspan=${td.colSpan} 幅${w(td)}px overflow:${cs(td).overflow} style="${(td.getAttribute('style') || '').slice(0, 60)}"　中：${c ? `<${c.tagName.toLowerCase()} class="${c.className}"> 幅${w(c)}px css幅${cs(c).width} position:${cs(c).position} style="${(c.getAttribute('style') || '').slice(0, 80)}"` : '-'}`);
+      });
+      const g = tr.querySelector('td[colspan]') || [...tr.children].find((td) => w(td) > 400);
+      if (g) out.push('', '== グラフらしいセルの中身（先頭600字） ==', g.innerHTML.replace(/\s+/g, ' ').slice(0, 600));
+    }
   });
 
   // 4) 申請待ちの人の画面（読み取りのみ）
