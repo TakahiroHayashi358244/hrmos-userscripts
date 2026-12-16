@@ -6,7 +6,7 @@
   // 古い版（名前の違う同じスクリプト）が同じ画面に出していたら外して、この版だけにする
   if (/^fclm-portal[\w.-]*\.amazon\.com$/.test(location.host)) return;   // v5.4：FCLM の画面ではバーは出さない（送信だけ動かす）
   document.querySelectorAll('#xjk1-cptbar').forEach((e) => e.remove());
-  const VER = '5.11.0';
+  const VER = '5.12.0';
   const FC = 'XJK1';
   const EVERY_SEC = 120;   // Rodeo の明細（CSV）を読む間隔
   const BACK_H = 36, AHEAD_H = 24 * 7;   // 読む CPT の範囲（今から36時間前〜7日先）
@@ -258,7 +258,7 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
 //       Rodeo・Picking Console・FCLM の画面を開かなくても、このPCのログインのまま裏で読みます（v4.1：FCLM も）。送信役のPCが止まったら（3分）、別のPCが引き継ぎます。
 (function () {
   'use strict';
-  const VER = '5.11.0';
+  const VER = '5.12.0';
   function fclmMain() {
   'use strict';
   const REMOTE = !/^fclm-portal[\w.-]*\.amazon\.com$/.test(location.host);   // v4.1：FCLM を開いていない画面から裏で読む
@@ -437,13 +437,14 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
         out.push({ fn, id, u: num(td[c.un]), h: num(td[c.hr]) });
       });
     });
+    if (!cols && !doc.querySelector('table')) throw new Error('FCLM が表を返しませんでした');   // v5.12：ログイン画面・混雑時のページを「0件」と数えない
     return { rows: out, cols, html: true };
   }
   // 1時間帯ぶんを集計して送る
   async function sendSlot(s, procs, log) {
     const e = Math.min(s + HR, Date.now());
     const C = {}, F = {}, ids = {};
-    let lastCols = null;
+    let lastCols = null, nErr = 0;
     // v5.9：Process は1つずつ読む（同時に読むと FCLM が空で返すことがあった）。行のあった Process は覚えておく
     const one = async (p) => {
       try {
@@ -458,13 +459,21 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
           const o = C[c] || (C[c] = { u: 0, h: 0, n: 0, _: {} }); o.u += x.u; o.h += x.h;
           if (x.id && !o._[x.id]) { o._[x.id] = 1; o.n++; }
         });
-      } catch (err) { log(`${p.name}：${err.message}`); }
+      } catch (err) { nErr++; log(`${p.name}：${err.message}`); }
     };
     for (const p of procs) { await one(p); await sleep(150); }
     { const all = GM_getValue('procAllN', 0); const hh = new Date(s).getHours(); if (procs.length >= all && hh >= 9 && hh < 18) GM_setValue('procHitFull', Date.now()); }   // 昼の時間帯を全部読んだ印
     Object.values(C).forEach((o) => { delete o._; o.u = Math.round(o.u); o.h = Math.round(o.h * 100) / 100; });
     Object.values(F).forEach((o) => { o.u = Math.round(o.u); o.h = Math.round(o.h * 100) / 100; });
-    await fbPut(`${ROOT}/fclm/${dkey(s)}/${p2(new Date(s).getHours())}`, { at: Date.now(), to: e, c: C, f: F, uom: UOM, v: VER });   // uom＝ケース（Jobs）で数えた印
+    // v5.12：読めた量が、すでに送ってある量より少ないときは上書きしない（FCLM が空や途中までしか返さなかったときに、正しい記録を消さないため）
+    const path = `${ROOT}/fclm/${dkey(s)}/${p2(new Date(s).getHours())}`;
+    const tot = (o) => Object.values((o && o.f) || {}).reduce((a, x) => a + (+x.u || 0), 0);
+    const nowTot = tot({ f: F });
+    let old = null; try { old = await fbGet(path); } catch (x) { /* 読めなければ比べない */ }
+    const oldTot = tot(old);
+    if (nErr > procs.length / 2) { log(`${p2(new Date(s).getHours())}時：読めない Process が多いので送りません`); C._skip = 'err'; return C; }
+    if (oldTot > 0 && nowTot < oldTot * 0.9) { log(`${p2(new Date(s).getHours())}時：前に送った量（${oldTot}）より少ない（${nowTot}）ので上書きしません`); C._skip = 'less'; return C; }
+    await fbPut(path, { at: Date.now(), to: e, c: C, f: F, uom: UOM, v: VER });   // uom＝ケース（Jobs）で数えた印
     GM_setValue('lastCols', lastCols ? lastCols.H : null);
     // v5.10：時間帯を1つ送るたびに FCLM の送信役の印を新しくする（取り直しが長くかかっても、ほかの PC が二重に始めないように）
     fb3.put('senderF', { id: pcId(), name: pcName(), at: Date.now(), ver: VER }).catch(() => {});
@@ -506,7 +515,11 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
       //   新しい時間帯から順に送る（今の時間帯を全部読んでから、古い時間帯を絞って読む）
       const hitList = () => { const hit = GM_getValue('procHit', {}), fullOk = Date.now() - (GM_getValue('procHitFull', 0) || 0) < 7 * 86400000;
         return fullOk ? procs.filter((p) => hit[p.id] && Date.now() - hit[p.id] < 7 * 86400000) : []; };
-      for (let i = 0; i < n; i++) { const hp = i >= 2 ? hitList() : []; const C0 = await sendSlot(cur.getTime() - i * HR, hp.length ? hp : procs, log); if (i === 0) last = C0; }
+      let skips = 0;
+      for (let i = 0; i < n; i++) { const hp = i >= 2 ? hitList() : []; const C0 = await sendSlot(cur.getTime() - i * HR, hp.length ? hp : procs, log); if (i === 0) last = C0;
+        // v5.12：続けて2つの時間帯が読めなかったら、FCLM が返してくれていないとみて取り直しをやめる（次の回にまた試す）
+        if (C0._skip) { if (++skips >= 2 && i < n - 1) { throw new Error('FCLM が数を返さないので取り直しを中断しました'); } } else skips = 0; }
+      if (last) delete last._skip;
       await fbPut(`${ROOT}/fclmAt`, Date.now());
       try { await fbPut(`${ROOT}/diag/fclm`, { at: Date.now(), ver: VER, p: DIAG }); } catch (e) { /* 診断は送れなくてもよい */ }
       try { await snapFcst(); } catch (e) { log('FCST の記録：' + e.message); }
