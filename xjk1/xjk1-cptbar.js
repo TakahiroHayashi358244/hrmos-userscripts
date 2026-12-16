@@ -503,9 +503,10 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
       let last = null;
       // v5.9：取り直し（今と1つ前の時間帯より前）は、この7日間に行のあった Process だけを読んで速くする（今の時間帯は全部読む）
       //   v5.11：全部の Process を読んだ時間帯が、昼の時間帯で1回以上あるときだけ絞る（夜の時間帯だけで覚えると、昼の Process が抜けるため）
-      const hit = GM_getValue('procHit', {}), fullOk = Date.now() - (GM_getValue('procHitFull', 0) || 0) < 7 * 86400000;
-      const hitP = fullOk ? procs.filter((p) => hit[p.id] && Date.now() - hit[p.id] < 7 * 86400000) : [];
-      for (let i = n - 1; i >= 0; i--) last = await sendSlot(cur.getTime() - i * HR, i >= 2 && hitP.length ? hitP : procs, log);
+      //   新しい時間帯から順に送る（今の時間帯を全部読んでから、古い時間帯を絞って読む）
+      const hitList = () => { const hit = GM_getValue('procHit', {}), fullOk = Date.now() - (GM_getValue('procHitFull', 0) || 0) < 7 * 86400000;
+        return fullOk ? procs.filter((p) => hit[p.id] && Date.now() - hit[p.id] < 7 * 86400000) : []; };
+      for (let i = 0; i < n; i++) { const hp = i >= 2 ? hitList() : []; const C0 = await sendSlot(cur.getTime() - i * HR, hp.length ? hp : procs, log); if (i === 0) last = C0; }
       await fbPut(`${ROOT}/fclmAt`, Date.now());
       try { await fbPut(`${ROOT}/diag/fclm`, { at: Date.now(), ver: VER, p: DIAG }); } catch (e) { /* 診断は送れなくてもよい */ }
       try { await snapFcst(); } catch (e) { log('FCST の記録：' + e.message); }
