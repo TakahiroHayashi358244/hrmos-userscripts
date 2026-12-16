@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.43.4（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.43.5（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.43.4'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.43.5'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1910,7 +1910,8 @@
   .hba-in select.hbk{width:150px !important;min-width:150px !important;box-sizing:border-box}
   .hba-in .hba-act{margin-left:auto;display:inline-flex;gap:6px;align-items:center;flex:0 0 auto;align-self:center}
   /* 備考欄が狭い画面でもボタンが切れないよう、中身の幅に合わせて列を広げる（折り返さない） */
-  #editGraphTable td.cellMemo .hba-in{flex-wrap:nowrap !important;width:max-content;min-width:100%;box-sizing:border-box}
+  #editGraphTable td.cellMemo .hba-in{flex-wrap:wrap !important;width:auto;min-width:0;max-width:100%;box-sizing:border-box}
+  #editGraphTable th .hba-head{width:100%;max-width:100%;box-sizing:border-box}
   /* 見出しのボタンは、幅が足りなければ2段にする（登録の組が上、承認の組が下） */
   #editGraphTable th .hba-head{flex-wrap:wrap !important;row-gap:4px}
   #editGraphTable th .hba-head .hg{flex:0 0 auto}
@@ -2098,7 +2099,10 @@
         const edge = td.getBoundingClientRect().right - (parseFloat(getComputedStyle(td).paddingRight) || 0);
         let right = 0;
         x.querySelectorAll('button, input, select, label, .tg').forEach((c) => { const rr = c.getBoundingClientRect().right; if (rr > right) right = rr; });
-        const over = Math.max(right - edge, x.scrollWidth - x.clientWidth);
+        // 備考欄に入りきらず、チェックと［承認］が下の段に回った行も「足りない」とみなす
+        const ac = x.querySelector('.hba-act'), gr = x.querySelector('.hba-grid');
+        const wrapped = ac && gr && ac.offsetTop > gr.offsetTop + 2 ? ac.offsetWidth + 8 : 0;
+        const over = Math.max(right - edge, x.scrollWidth - x.clientWidth, wrapped);
         if (over > need) need = over;
       });
       // 画面が狭くて入りきらないPCでは、ページ全体を少しずつ縮小して、同じ並びのまま収める（縮小率はこのPCに覚える）
