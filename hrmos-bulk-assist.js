@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.44.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.44.1（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.44.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.44.1'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1910,7 +1910,7 @@
   .hba-in select.hbk{width:150px !important;min-width:150px !important;box-sizing:border-box}
   .hba-in .hba-act{margin-left:auto;display:inline-flex;gap:6px;align-items:center;flex:0 0 auto;align-self:center}
   /* 備考欄が狭い画面でもボタンが切れないよう、中身の幅に合わせて列を広げる（折り返さない） */
-  #editGraphTable td.cellMemo .hba-in{flex-wrap:nowrap !important;width:auto;min-width:0;box-sizing:border-box}
+  #editGraphTable td.cellMemo .hba-in{flex-wrap:wrap !important;width:auto;min-width:0;max-width:100%;box-sizing:border-box}
   #editGraphTable th .hba-head{width:100%;max-width:100%;box-sizing:border-box}
   /* 表を画面の横幅いっぱいに広げ、帯と右端をそろえる（広がった分は備考欄にも回る） */
   #editGraphTable{width:100% !important;max-width:none !important}
@@ -2108,7 +2108,7 @@
         const hw = (g0 ? g0.scrollWidth : 0) + (g1 ? g1.scrollWidth : 0) + 12;
         const pad = (parseFloat(getComputedStyle(th).paddingLeft) || 0) + (parseFloat(getComputedStyle(th).paddingRight) || 0) + 8;
         const want = Math.ceil(Math.max(w, hw, 160) + pad);
-        if (Math.abs((parseFloat(th.style.width) || 0) - want) > 2) {
+        if (false && Math.abs((parseFloat(th.style.width) || 0) - want) > 2) {
           th.style.width = th.style.minWidth = `${want}px`;
           document.querySelectorAll('#editGraphTable td.cellMemo').forEach((td) => (td.style.minWidth = `${want}px`));
         }
