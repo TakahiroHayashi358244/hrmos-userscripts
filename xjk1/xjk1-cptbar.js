@@ -4,8 +4,9 @@
 (function () {
   'use strict';
   // 古い版（名前の違う同じスクリプト）が同じ画面に出していたら外して、この版だけにする
+  if (/fclm-portal\.amazon\.com$/.test(location.host)) return;   // v5.4：FCLM の画面ではバーは出さない（送信だけ動かす）
   document.querySelectorAll('#xjk1-cptbar').forEach((e) => e.remove());
-  const VER = '5.3.0';
+  const VER = '5.4.0';
   const FC = 'XJK1';
   const EVERY_SEC = 120;   // Rodeo の明細（CSV）を読む間隔
   const BACK_H = 36, AHEAD_H = 24 * 7;   // 読む CPT の範囲（今から36時間前〜7日先）
@@ -257,7 +258,7 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
 //       Rodeo・Picking Console・FCLM の画面を開かなくても、このPCのログインのまま裏で読みます（v4.1：FCLM も）。送信役のPCが止まったら（3分）、別のPCが引き継ぎます。
 (function () {
   'use strict';
-  const VER = '5.3.0';
+  const VER = '5.4.0';
   function fclmMain() {
   'use strict';
   const REMOTE = !/fclm-portal\.amazon\.com$/.test(location.host);   // v4.1：FCLM を開いていない画面から裏で読む
@@ -498,7 +499,7 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
       try { await snapFcst(); } catch (e) { log('FCST の記録：' + e.message); }
       const sum = last ? ['Pick', 'Pack', 'Receive', 'Stow'].map((c) => `${c} ${last[c] ? last[c].u.toLocaleString() : 0}`).join('・') : '';
       sessMark('fclm', true); sentOk = true;
-      if (REMOTE) await fb3.put('senderF', { id: pcId(), name: pcName(), at: Date.now(), ver: VER }).catch(() => {});   // FCLM の送信役の印
+      await fb3.put('senderF', { id: pcId(), name: pcName(), at: Date.now(), ver: VER }).catch(() => {});   // FCLM の送信役の印（FCLM の画面から送ったときも）
       setSt(`${hm(Date.now())} 送信（${procs.length} Process・${n}時間帯）${sum ? '　今の時間帯：' + sum : ''}${msgs.length ? '　注意 ' + msgs.length + '件' : ''}`, msgs);
     } catch (e) {
       if (REMOTE) { try { const sd = await fb3.get('senderF'); if (sd && sd.id === pcId()) await fb3.put('senderF', Object.assign({}, sd, { at: 0 })); } catch (x) { /* ignore */ } }   // 読めなかったら FCLM の送信役を手放す
