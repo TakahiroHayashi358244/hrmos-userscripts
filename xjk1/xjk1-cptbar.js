@@ -6,7 +6,7 @@
   // 古い版（名前の違う同じスクリプト）が同じ画面に出していたら外して、この版だけにする
   if (/^fclm-portal[\w.-]*\.amazon\.com$/.test(location.host)) return;   // v5.4：FCLM の画面ではバーは出さない（送信だけ動かす）
   document.querySelectorAll('#xjk1-cptbar').forEach((e) => e.remove());
-  const VER = '5.6.0';
+  const VER = '5.7.0';
   const FC = 'XJK1';
   const EVERY_SEC = 120;   // Rodeo の明細（CSV）を読む間隔
   const BACK_H = 36, AHEAD_H = 24 * 7;   // 読む CPT の範囲（今から36時間前〜7日先）
@@ -258,7 +258,7 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
 //       Rodeo・Picking Console・FCLM の画面を開かなくても、このPCのログインのまま裏で読みます（v4.1：FCLM も）。送信役のPCが止まったら（3分）、別のPCが引き継ぎます。
 (function () {
   'use strict';
-  const VER = '5.6.0';
+  const VER = '5.7.0';
   function fclmMain() {
   'use strict';
   const REMOTE = !/^fclm-portal[\w.-]*\.amazon\.com$/.test(location.host);   // v4.1：FCLM を開いていない画面から裏で読む
@@ -1245,6 +1245,9 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
 
   /* ===== 開いているサイトで処理を分ける（片方でエラーが出ても、ほかには影響しない） ===== */
   const host = location.host;
+  // v5.7：どの PC のどの画面で本体が動いたかを残す（動いていないのか、読めていないのかを見分けるため）
+  fb3.put('seen/' + pcId() + '/' + host.replace(/[.#$\[\]\/]/g, '_'), { name: pcName(), at: Date.now(), ver: VER, url: location.pathname.slice(0, 80) }).catch(() => {});
+  console.log('[XJK1] 本体 v' + VER + ' を動かしました（' + host + '）');
   try {
     if (/^fclm-portal[\w.-]*\.amazon\.com$/.test(host)) fclmMain();
     else {   // v4.0：Rodeo・Picking Console・Picker Eligibilities のどの画面でも、両方を動かす（同じPCでは種類ごとに1タブだけ）
