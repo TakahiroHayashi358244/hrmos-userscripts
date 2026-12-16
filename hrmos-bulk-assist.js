@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.44.1（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.45.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.44.1'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.45.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1912,8 +1912,8 @@
   /* 備考欄が狭い画面でもボタンが切れないよう、中身の幅に合わせて列を広げる（折り返さない） */
   #editGraphTable td.cellMemo .hba-in{flex-wrap:wrap !important;width:auto;min-width:0;max-width:100%;box-sizing:border-box}
   #editGraphTable th .hba-head{width:100%;max-width:100%;box-sizing:border-box}
-  /* 表を画面の横幅いっぱいに広げ、帯と右端をそろえる（広がった分は備考欄にも回る） */
-  #editGraphTable{width:100% !important;max-width:none !important}
+  /* 勤怠グラフを細くしたとき、グラフの中身（px指定の棒）を同じ割合で縮めて見せる */
+  #editGraphTable td.cellTimeNum .timeWrap{transform-origin:0 0}
 
   /* 見出しのボタンは、幅が足りなければ2段にする（登録の組が上、承認の組が下） */
   #editGraphTable th .hba-head{flex-wrap:wrap !important;row-gap:4px}
@@ -2108,9 +2108,26 @@
         const hw = (g0 ? g0.scrollWidth : 0) + (g1 ? g1.scrollWidth : 0) + 12;
         const pad = (parseFloat(getComputedStyle(th).paddingLeft) || 0) + (parseFloat(getComputedStyle(th).paddingRight) || 0) + 8;
         const want = Math.ceil(Math.max(w, hw, 160) + pad);
-        if (false && Math.abs((parseFloat(th.style.width) || 0) - want) > 2) {
-          th.style.width = th.style.minWidth = `${want}px`;
-          document.querySelectorAll('#editGraphTable td.cellMemo').forEach((td) => (td.style.minWidth = `${want}px`));
+        // HRMOSの表は横幅をpxで決めている（table-layout:fixed）。備考欄を want に広げ、その分だけ勤怠グラフ（24列）を細くして、表の横幅は画面に収める
+        const T = document.getElementById('editGraphTable');
+        const gth = T && T.querySelector('th.cell24');
+        const hours = T ? [...T.querySelectorAll('th.cellNum')] : [];
+        if (T && gth && hours.length) {
+          const wrapBox = T.closest('.scroll-box') || T.parentElement;
+          const room = (wrapBox ? wrapBox.clientWidth : window.innerWidth) - 2;
+          const head = [...gth.parentElement.children].filter((h) => h !== gth && h !== th && getComputedStyle(h).display !== 'none');
+          const others = head.reduce((n, h) => n + h.getBoundingClientRect().width, 0);
+          const G0 = 672;
+          const G = Math.max(24 * 14, Math.min(G0, Math.floor(room - others - want)));
+          const k = G / G0;
+          if (Math.abs((parseFloat(th.style.width) || 0) - want) > 2 || Math.abs(gth.getBoundingClientRect().width - G) > 2) {
+            th.style.width = th.style.minWidth = `${want}px`;
+            document.querySelectorAll('#editGraphTable td.cellMemo').forEach((td) => (td.style.minWidth = ''));
+            gth.style.width = `${G}px`;
+            hours.forEach((h) => { h.style.width = `${(G / hours.length).toFixed(2)}px`; h.style.fontSize = k < 0.8 ? '11px' : ''; h.style.padding = k < 0.8 ? '0' : ''; });
+            T.querySelectorAll('td.cellTimeNum .timeWrap').forEach((d) => (d.style.transform = k < 1 ? `scaleX(${k.toFixed(4)})` : ''));
+            T.style.width = `${Math.ceil(others + G + want)}px`;
+          }
         }
       }
       let need = 0;
