@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.43.6（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.44.0（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.43.6'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.44.0'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -866,7 +866,7 @@
   $('#hba-setbtn').onclick = () => {
     setBox.classList.toggle('open');
     setBox.innerHTML = SET_FIELDS.map(([k, l]) => `<label>${l}<input type="${typeof DEFAULTS[k] === 'string' ? 'text' : 'number'}" data-k="${k}" value="${S[k]}"></label>`).join('') +
-      `<label>表示の大きさ<select id="hba-zoom">${[['auto', '自動'], ['1', '100%'], ['0.95', '95%'], ['0.9', '90%'], ['0.85', '85%'], ['0.8', '80%'], ['0.75', '75%']].map(([v, t]) => `<option value="${v}" ${String(S.zoomMode || 'auto') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` +
+      `<label>表示の大きさ<select id="hba-zoom">${[['auto', '標準'], ['1', '100%'], ['0.95', '95%'], ['0.9', '90%'], ['0.85', '85%'], ['0.8', '80%'], ['0.75', '75%']].map(([v, t]) => `<option value="${v}" ${String(S.zoomMode || 'auto') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` +
       `<label class="cb"><input type="checkbox" id="hba-showall" ${S.showAll ? 'checked' : ''}>全ページを1画面に表示（次回の読み込みから）</label>` +
       `<label class="cb"><input type="checkbox" id="hba-live" ${S.dryRun ? '' : 'checked'}>本番モード（HRMOSに保存する）</label>` +
       `<div style="grid-column:1/-1;display:flex;gap:8px"><button class="p" id="hba-setsave">保存</button><button id="hba-setdef">初期値に戻す</button></div>`;
@@ -1910,11 +1910,11 @@
   .hba-in select.hbk{width:150px !important;min-width:150px !important;box-sizing:border-box}
   .hba-in .hba-act{margin-left:auto;display:inline-flex;gap:6px;align-items:center;flex:0 0 auto;align-self:center}
   /* 備考欄が狭い画面でもボタンが切れないよう、中身の幅に合わせて列を広げる（折り返さない） */
-  #editGraphTable td.cellMemo .hba-in{flex-wrap:wrap !important;width:auto;min-width:0;max-width:100%;box-sizing:border-box}
+  #editGraphTable td.cellMemo .hba-in{flex-wrap:nowrap !important;width:auto;min-width:0;box-sizing:border-box}
   #editGraphTable th .hba-head{width:100%;max-width:100%;box-sizing:border-box}
   /* 表を画面の横幅いっぱいに広げ、帯と右端をそろえる（広がった分は備考欄にも回る） */
   #editGraphTable{width:100% !important;max-width:none !important}
-  #editGraphTable th.hba-memo-th{width:330px}
+
   /* 見出しのボタンは、幅が足りなければ2段にする（登録の組が上、承認の組が下） */
   #editGraphTable th .hba-head{flex-wrap:wrap !important;row-gap:4px}
   #editGraphTable th .hba-head .hg{flex:0 0 auto}
@@ -2044,10 +2044,9 @@
   // ページ全体の縮小（ブラウザの拡大縮小と同じ見え方）。PCごとに覚える
   // 表示の大きさ：設定で「自動」なら、入りきらないときだけ1回で必要な分だけ縮小する（80%より小さくしない）
   let zoomTried = false;
-  let pageZoom = (() => {
-    if (S.zoomMode && S.zoomMode !== 'auto') return Number(S.zoomMode);
-    const z = parseFloat(localStorage.getItem('hba_zoom') || '1'); return z >= 0.8 && z <= 1 ? z : 1;
-  })();
+  // 自動の縮小はやめた（備考欄の幅を中身に合わせるため）。設定で選んだときだけ縮小する
+  let pageZoom = (S.zoomMode && S.zoomMode !== 'auto') ? Number(S.zoomMode) : 1;
+  if (pageZoom === 1) localStorage.removeItem('hba_zoom');
   const setZoom = (z) => {
     pageZoom = z;
     document.documentElement.style.zoom = z < 1 ? String(z) : '';
@@ -2097,7 +2096,23 @@
     // 右の組は行の右側の［承認］の右端に、左の組は行の左の［登録］の右端にそろえる
     requestAnimationFrame(() => {
       const shown = (sel) => [...document.querySelectorAll(sel)].filter((a) => a.offsetParent);
-      // 備考欄が狭くてボタンが切れるときは、備考の列を必要な幅まで広げる
+      // 備考欄の幅を、中身（番号・入力欄・［登録］・チェック・［承認］）が横一列に並ぶ幅に合わせる。勤怠グラフはその分だけ細くなる
+      {
+        let w = 0;
+        shown('#editGraphTable td.cellMemo .hba-in').forEach((x) => {
+          const gr = x.querySelector('.hba-grid'), ac = x.querySelector('.hba-act');
+          const cw = (gr ? gr.scrollWidth : 0) + (ac ? ac.scrollWidth + 12 : 0);
+          if (cw > w) w = cw;
+        });
+        const g0 = box.querySelector('.hg-reg'), g1 = box.querySelector('.hg-app');
+        const hw = (g0 ? g0.scrollWidth : 0) + (g1 ? g1.scrollWidth : 0) + 12;
+        const pad = (parseFloat(getComputedStyle(th).paddingLeft) || 0) + (parseFloat(getComputedStyle(th).paddingRight) || 0) + 8;
+        const want = Math.ceil(Math.max(w, hw, 160) + pad);
+        if (Math.abs((parseFloat(th.style.width) || 0) - want) > 2) {
+          th.style.width = th.style.minWidth = `${want}px`;
+          document.querySelectorAll('#editGraphTable td.cellMemo').forEach((td) => (td.style.minWidth = `${want}px`));
+        }
+      }
       let need = 0;
       shown('#editGraphTable td.cellMemo .hba-in').forEach((x) => {
         const td = x.closest('td');
@@ -2111,7 +2126,7 @@
         if (over > need) need = over;
       });
       // 画面が狭くて入りきらないPCでは、ページ全体を少しずつ縮小して、同じ並びのまま収める（縮小率はこのPCに覚える）
-      if (need > 1 && !zoomTried && (S.zoomMode || 'auto') === 'auto' && pageZoom > 0.8) {
+      if (false && need > 1 && !zoomTried && (S.zoomMode || 'auto') === 'auto' && pageZoom > 0.8) {
         zoomTried = true;
         const w = th.getBoundingClientRect().width || 1;
         const z = Math.max(0.8, Math.floor(pageZoom * (w / (w + need + 12)) * 100) / 100);
@@ -2119,7 +2134,7 @@
       }
       // 80%まで縮めても入りきらないPCは、チェックと［承認］を項目の下の段に折り返す
       const tbl = document.getElementById('editGraphTable');
-      if (need > 1 && (zoomTried || pageZoom <= 0.8 || (S.zoomMode || 'auto') !== 'auto') && tbl && !tbl.classList.contains('hba-narrow')) { tbl.classList.add('hba-narrow'); requestAnimationFrame(() => renderHead()); return; }
+      if (need > 1 && tbl && !tbl.classList.contains('hba-narrow')) { tbl.classList.add('hba-narrow'); requestAnimationFrame(() => renderHead()); return; }
       // 合わせる相手のボタンがないときは寄せない。見出しの枠からはみ出さないよう上限も付ける
       const act = shown('#editGraphTable .hba-act button')[0];
       const g = box.querySelector('.hg-reg'), ga = box.querySelector('.hg-app');
