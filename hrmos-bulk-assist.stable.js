@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.45.2（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.45.3（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.45.2'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.45.3'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -59,7 +59,12 @@
     if (box) { box.textContent = keep.join('\n'); box.scrollTop = box.scrollHeight; }
   };
 
-  const pageDate = (location.pathname.match(/bulk_approvals\/(\d{4}-\d{2}-\d{2})/) || [])[1] || window.__HBA_PAGE_DATE || null;
+  // 日付はURLから。URLに日付がない（/bulk_approvals だけ＝当日）ときは、検索欄の日付から読む
+  const pageDate = (location.pathname.match(/bulk_approvals\/(\d{4}-\d{2}-\d{2})/) || [])[1] || window.__HBA_PAGE_DATE || (() => {
+    const v = (document.querySelector('input[name="date"]') || {}).value || '';
+    const m = v.match(/(\d{4})\D(\d{1,2})\D(\d{1,2})/);
+    return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : null;
+  })();
   let isTodayPage = (() => {
     if (!pageDate) return false;
     const d = new Date();
@@ -2128,6 +2133,14 @@
             hours.forEach((h) => { h.style.width = `${(G / hours.length).toFixed(2)}px`; h.style.fontSize = k < 0.8 ? '11px' : ''; h.style.padding = k < 0.8 ? '0' : ''; });
             T.querySelectorAll('td.cellTimeNum .timeWrap').forEach((d) => (d.style.transform = k < 1 ? `scaleX(${k.toFixed(4)})` : ''));
             T.style.width = `${Math.ceil(others + G + want)}px`;
+            // 画面上に固定される見出し（HRMOSが別の表で作っている）も同じ幅にそろえる
+            document.querySelectorAll('table').forEach((t2) => {
+              if (t2 === T || !t2.querySelector('th.cell24') || !t2.querySelector('th.cellMemo')) return;
+              t2.style.width = T.style.width;
+              t2.querySelector('th.cell24').style.width = `${G}px`;
+              t2.querySelectorAll('th.cellNum').forEach((h) => { h.style.width = `${(G / hours.length).toFixed(2)}px`; h.style.fontSize = k < 0.8 ? '11px' : ''; h.style.padding = k < 0.8 ? '0' : ''; });
+              const m2 = t2.querySelector('th.cellMemo'); m2.style.width = m2.style.minWidth = `${want}px`;
+            });
           }
         }
       }
