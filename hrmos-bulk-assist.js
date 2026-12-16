@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.45.1（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.45.2（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.45.1'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.45.2'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -2065,7 +2065,7 @@
     if (dth && !dth.querySelector('.hba-pen')) {
       const lb = document.createElement('label');
       lb.className = 'hba-pen';
-      lb.innerHTML = '<input type="checkbox"><span>鉛筆ポップアップ</span>';
+      lb.innerHTML = '<input type="checkbox"><span>鉛筆窓</span>';
       // 日付の文字の下に、枠付きで置く
       dth.appendChild(lb);
       const cb = lb.querySelector('input');
