@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.43.3（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.43.4（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.43.3'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.43.4'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1957,7 +1957,9 @@
     const ag = again[r.workId] || {};
     // 退勤済みの人・最初からチェックを付けた人は、項目ごとの［登録］を出さない（右側のボタンでまとめて行う）
     // 直す所が1つだけなら右側のボタンと同じ動きになるので出さない
-    const noReg = !startOnlyReg(r) && (finished(r) || preSel.has(r.workId) || r.noShow || fixCount(r) <= 1);
+    // ただし、手で入れる項目（退勤時刻の入力、休憩の要確認）は右側のボタンが出ないことがあるので［登録］を残す
+    const needsInput = (r.endFix && !r.endFix.auto) || (r.brk && r.brk.check);
+    const noReg = !startOnlyReg(r) && (finished(r) || preSel.has(r.workId) || r.noShow || (fixCount(r) <= 1 && !needsInput));
     // 登録だけの人は、最初の［登録］の左に登録用のチェックを置く
     const regSel = startOnlyReg(r) && isSelectable(r);
     let regCk = regSel;
