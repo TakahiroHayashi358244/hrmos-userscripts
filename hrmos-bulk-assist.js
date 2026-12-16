@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.43.5（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.43.6（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.43.5'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.43.6'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -1912,6 +1912,9 @@
   /* 備考欄が狭い画面でもボタンが切れないよう、中身の幅に合わせて列を広げる（折り返さない） */
   #editGraphTable td.cellMemo .hba-in{flex-wrap:wrap !important;width:auto;min-width:0;max-width:100%;box-sizing:border-box}
   #editGraphTable th .hba-head{width:100%;max-width:100%;box-sizing:border-box}
+  /* 表を画面の横幅いっぱいに広げ、帯と右端をそろえる（広がった分は備考欄にも回る） */
+  #editGraphTable{width:100% !important;max-width:none !important}
+  #editGraphTable th.hba-memo-th{width:330px}
   /* 見出しのボタンは、幅が足りなければ2段にする（登録の組が上、承認の組が下） */
   #editGraphTable th .hba-head{flex-wrap:wrap !important;row-gap:4px}
   #editGraphTable th .hba-head .hg{flex:0 0 auto}
@@ -2054,6 +2057,8 @@
   function renderHead() {
     const table = document.getElementById('editGraphTable');
     if (!table) return;
+    // 備考の見出しに印を付ける（表を広げたとき、備考欄に幅を回すため）
+    [...table.querySelectorAll('th')].filter((h) => norm(h.textContent).startsWith('備考')).forEach((h) => h.classList.add('hba-memo-th'));
     // 日付の見出しに「鉛筆ポップアップ」のチェックを置く
     const dth = [...table.querySelectorAll('th')].find((h) => norm(h.textContent).startsWith('日付'));
     if (dth && !dth.querySelector('.hba-pen')) {
