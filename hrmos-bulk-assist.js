@@ -1925,7 +1925,7 @@
   .hba-in .tg.hopen{cursor:pointer;user-select:none}
   .hba-pen{display:flex;align-items:center;justify-content:center;gap:3px;margin:4px auto 0;padding:2px 4px;max-width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:4px;background:#fff;font-size:10px;line-height:1.2;font-weight:normal;color:#475569;cursor:pointer;text-align:left}
   .hba-pen span{white-space:normal;word-break:keep-all}
-  .hba-pen input{-webkit-appearance:checkbox !important;appearance:auto !important;display:inline-block !important;position:static !important;opacity:1 !important;visibility:visible !important;width:16px !important;height:16px !important;margin:0 !important;clip:auto !important;pointer-events:auto !important}
+  .hba-pen input{-webkit-appearance:checkbox !important;appearance:auto !important;display:inline-block !important;position:static !important;opacity:1 !important;visibility:visible !important;width:13px !important;height:13px !important;flex:0 0 auto;margin:0 !important;clip:auto !important;pointer-events:auto !important}
   .hba-in .tg.hopen:hover{box-shadow:inset 0 0 0 1px currentColor;filter:brightness(.97)}
   `;
   document.head.appendChild(inStyle);
