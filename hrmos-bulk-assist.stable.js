@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.43.2（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.43.3（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.43.2'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.43.3'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -2108,7 +2108,7 @@
       }
       // 80%まで縮めても入りきらないPCは、チェックと［承認］を項目の下の段に折り返す
       const tbl = document.getElementById('editGraphTable');
-      if (need > 1 && zoomTried && tbl && !tbl.classList.contains('hba-narrow')) { tbl.classList.add('hba-narrow'); requestAnimationFrame(() => renderHead()); return; }
+      if (need > 1 && (zoomTried || pageZoom <= 0.8 || (S.zoomMode || 'auto') !== 'auto') && tbl && !tbl.classList.contains('hba-narrow')) { tbl.classList.add('hba-narrow'); requestAnimationFrame(() => renderHead()); return; }
       // 合わせる相手のボタンがないときは寄せない。見出しの枠からはみ出さないよう上限も付ける
       const act = shown('#editGraphTable .hba-act button')[0];
       const g = box.querySelector('.hg-reg'), ga = box.querySelector('.hg-app');
