@@ -6,7 +6,7 @@
   // 古い版（名前の違う同じスクリプト）が同じ画面に出していたら外して、この版だけにする
   if (/^fclm-portal[\w.-]*\.amazon\.com$/.test(location.host)) return;   // v5.4：FCLM の画面ではバーは出さない（送信だけ動かす）
   document.querySelectorAll('#xjk1-cptbar').forEach((e) => e.remove());
-  const VER = '5.7.0';
+  const VER = '5.8.0';
   const FC = 'XJK1';
   const EVERY_SEC = 120;   // Rodeo の明細（CSV）を読む間隔
   const BACK_H = 36, AHEAD_H = 24 * 7;   // 読む CPT の範囲（今から36時間前〜7日先）
@@ -258,7 +258,7 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
 //       Rodeo・Picking Console・FCLM の画面を開かなくても、このPCのログインのまま裏で読みます（v4.1：FCLM も）。送信役のPCが止まったら（3分）、別のPCが引き継ぎます。
 (function () {
   'use strict';
-  const VER = '5.7.0';
+  const VER = '5.8.0';
   function fclmMain() {
   'use strict';
   const REMOTE = !/^fclm-portal[\w.-]*\.amazon\.com$/.test(location.host);   // v4.1：FCLM を開いていない画面から裏で読む
@@ -444,7 +444,8 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
     const e = Math.min(s + HR, Date.now());
     const C = {}, F = {}, ids = {};
     let lastCols = null;
-    for (const p of procs) {
+    // v5.8：Process ごとの読み込みを4つずつ同時に行う（1つずつだと1時間帯に8分ほどかかっていた）
+    const one = async (p) => {
       try {
         const r = await readRollup(p.id, p.name, s, e);
         if (r.cols) { lastCols = r.cols; DIAG[fbSafe(p.name)] = { fmt: r.html ? 'html' : 'csv', H: r.cols.H, un: r.cols.un, hr: r.cols.hr, raw: (r.cols.raw || []).slice(0, 40), rows: r.rows.length }; }
@@ -457,8 +458,8 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
           if (x.id && !o._[x.id]) { o._[x.id] = 1; o.n++; }
         });
       } catch (err) { log(`${p.name}：${err.message}`); }
-      await sleep(250);
-    }
+    };
+    for (let i = 0; i < procs.length; i += 4) { await Promise.all(procs.slice(i, i + 4).map(one)); await sleep(250); }
     Object.values(C).forEach((o) => { delete o._; o.u = Math.round(o.u); o.h = Math.round(o.h * 100) / 100; });
     Object.values(F).forEach((o) => { o.u = Math.round(o.u); o.h = Math.round(o.h * 100) / 100; });
     await fbPut(`${ROOT}/fclm/${dkey(s)}/${p2(new Date(s).getHours())}`, { at: Date.now(), to: e, c: C, f: F, uom: UOM, v: VER });   // uom＝ケース（Jobs）で数えた印
