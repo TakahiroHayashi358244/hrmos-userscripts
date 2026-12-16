@@ -6,7 +6,7 @@
   // 古い版（名前の違う同じスクリプト）が同じ画面に出していたら外して、この版だけにする
   if (/^fclm-portal[\w.-]*\.amazon\.com$/.test(location.host)) return;   // v5.4：FCLM の画面ではバーは出さない（送信だけ動かす）
   document.querySelectorAll('#xjk1-cptbar').forEach((e) => e.remove());
-  const VER = '5.5.0';
+  const VER = '5.6.0';
   const FC = 'XJK1';
   const EVERY_SEC = 120;   // Rodeo の明細（CSV）を読む間隔
   const BACK_H = 36, AHEAD_H = 24 * 7;   // 読む CPT の範囲（今から36時間前〜7日先）
@@ -258,7 +258,7 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
 //       Rodeo・Picking Console・FCLM の画面を開かなくても、このPCのログインのまま裏で読みます（v4.1：FCLM も）。送信役のPCが止まったら（3分）、別のPCが引き継ぎます。
 (function () {
   'use strict';
-  const VER = '5.5.0';
+  const VER = '5.6.0';
   function fclmMain() {
   'use strict';
   const REMOTE = !/^fclm-portal[\w.-]*\.amazon\.com$/.test(location.host);   // v4.1：FCLM を開いていない画面から裏で読む
@@ -487,6 +487,7 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
     const msgs = []; const log = (m) => msgs.push(m);
     try {
       if (REMOTE) {   // v5.1：FCLM は Rodeo・Picking Console とは別に送信役を決める（FCLM にログインできている PC が受け持つ）
+        { const l = GM_getValue('lead', null); if (l && l.t > Date.now() - 90000) { setSt('FCLM の画面から送っています'); busy = false; return; } }   // このPCで FCLM の画面を開いていれば、そちらに任せる
         const sd = await fb3.get('senderF').catch(() => null);
         if (sd && sd.id && sd.id !== pcId() && sd.at > Date.now() - 20 * 60000) { setSt(`FCLM は別のPC（${sd.name}）が送信中`); busy = false; return; }
       }
@@ -573,7 +574,9 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
   }
   // 同じ PC で FCLM のタブが複数あっても1つだけ動かす
   const me = Math.random().toString(36).slice(2);
-  const lead = () => { const l = GM_getValue('lead', null); if (!l || l.t < Date.now() - 90000 || l.id === me) { GM_setValue('lead', { id: me, t: Date.now() }); return true; } return false; };
+  // v5.6：FCLM の画面のタブと、裏で読むタブ（Picker Eligibilities・Rodeo）は別々に1つずつ動かす（同じ印を取り合って FCLM の画面が止まっていた）
+  const LKEY = REMOTE ? 'leadFr' : 'lead';
+  const lead = () => { const l = GM_getValue(LKEY, null); if (!l || l.t < Date.now() - 90000 || l.id === me) { GM_setValue(LKEY, { id: me, t: Date.now() }); return true; } return false; };
   let started = false;
   const start = () => {
     if (started || !lead()) return; started = true; tick();
