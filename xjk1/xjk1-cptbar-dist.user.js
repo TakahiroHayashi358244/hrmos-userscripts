@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         XJK1 CPT別 未Pick（Picker Eligibilities のヘッダー・Rodeo の表の下）
 // @namespace    gworker.xjk1.pickview
-// @version      6.0.3
+// @version      6.0.4
 // @description  CPT別 未Pick の表示と進捗の送信。画面を開くたびに GitHub から安定版の本体を読み込んで動かす（フロアのPC用）
 // @match        https://fc-eligibility-website.fe.aftx.amazonoperations.app/*
 // @match        https://fc-picking-eligibility.fe.aft.amazonoperations.app/*
@@ -40,9 +40,11 @@
   const SRC = 'https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/xjk1/xjk1-cptbar.stable.js';
   const KEY = 'xjk1_code_stable';
   let ran = false;
+  console.log('[XJK1] 読み込み用 6.0.4 を開始（' + location.host + '）');
   const run = (code) => {
     if (ran) return; ran = true;
     if (!code) { console.error('[XJK1] 本体を読み込めませんでした'); return; }
+    console.log('[XJK1] 本体を受け取りました（' + code.length + '文字）');
     try {
       new Function('GM_xmlhttpRequest', 'GM_getValue', 'GM_setValue', 'GM_deleteValue', 'GM_addValueChangeListener', 'GM_notification', code)(
         GM_xmlhttpRequest, GM_getValue, GM_setValue, GM_deleteValue, GM_addValueChangeListener, GM_notification);
