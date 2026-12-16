@@ -5,7 +5,7 @@
   'use strict';
   // 古い版（名前の違う同じスクリプト）が同じ画面に出していたら外して、この版だけにする
   document.querySelectorAll('#xjk1-cptbar').forEach((e) => e.remove());
-  const VER = '5.2.0';
+  const VER = '5.3.0';
   const FC = 'XJK1';
   const EVERY_SEC = 120;   // Rodeo の明細（CSV）を読む間隔
   const BACK_H = 36, AHEAD_H = 24 * 7;   // 読む CPT の範囲（今から36時間前〜7日先）
@@ -68,7 +68,12 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
   const save = () => GM_setValue(PKEY, pos);
   // Rodeo：いちばん大きい表（Work Pool by ExSD など）
   const bigTable = () => { let best = null, ba = 0; document.querySelectorAll('table').forEach((t) => { if (host.contains(t)) return; const r = t.getBoundingClientRect(), a = r.width * r.height; if (a > ba) { ba = a; best = r; } }); return ba > 20000 ? best : null; };
-  const anchor = () => { for (const e of document.querySelectorAll('a, span, div, p, li')) { if (e.children.length || !/^\s*AFT-X Menu\s*$/.test(e.textContent)) continue; const r = e.getBoundingClientRect(); if (r.width > 0 && r.height > 0) return r; } return null; };
+  // 置き場所の目印：旧サイト（fc-eligibility-website）は「AFT-X Menu」の行に重ねる。新サイト（fc-picking-eligibility）はメニューの帯のすぐ下の空きに置く
+  const anchor = () => {
+    for (const e of document.querySelectorAll('a, span, div, p, li')) { if (e.children.length || !/^\s*AFT-X Menu\s*$/.test(e.textContent)) continue; const r = e.getBoundingClientRect(); if (r.width > 0 && r.height > 0) return { r, mode: 'mid' }; }
+    for (const e of document.querySelectorAll('a, span, div, b, strong')) { if (e.children.length || !/^\s*FCEligibilityWebsite\s*$/.test(e.textContent)) continue;
+      const bar = e.closest('nav, header, .navbar') || e.parentElement, r = (bar || e).getBoundingClientRect(); if (r.width > 0 && r.height > 0) return { r, mode: 'below' }; }
+    return null; };
   // ヘッダーは画面に固定なので、このバーも画面に固定（スクロールしても動かない）
   const apply = () => { const b = $('bar');
     if (RODEO) {   // Rodeo：表のすぐ下の空き（ページと一緒にスクロールする）
@@ -78,8 +83,8 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
       b.style.position = 'absolute'; b.style.setProperty('--left', left + 'px'); b.style.setProperty('--top', (t.bottom + scrollY + 12 + pos.dy) + 'px'); b.style.setProperty('--w', Math.max(360, right - left + pos.dw) + 'px');
       if (popK) drawPop(); return;
     }
-    const r = anchor();
-    const top = r ? Math.max(0, r.top + r.height / 2 - 19) : 80, right = document.documentElement.clientWidth - 12;
+    const a = anchor(), r = a && a.r;
+    const top = r ? Math.max(0, a.mode === 'below' ? r.bottom + 8 : r.top + r.height / 2 - 19) : 80, right = document.documentElement.clientWidth - 12;
     const left = 12 + pos.dx;
     b.style.setProperty('--left', left + 'px'); b.style.setProperty('--top', (top + pos.dy) + 'px'); b.style.setProperty('--w', Math.max(240, right - left + pos.dw) + 'px'); };
   apply();
@@ -252,7 +257,7 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
 //       Rodeo・Picking Console・FCLM の画面を開かなくても、このPCのログインのまま裏で読みます（v4.1：FCLM も）。送信役のPCが止まったら（3分）、別のPCが引き継ぎます。
 (function () {
   'use strict';
-  const VER = '5.2.0';
+  const VER = '5.3.0';
   function fclmMain() {
   'use strict';
   const REMOTE = !/fclm-portal\.amazon\.com$/.test(location.host);   // v4.1：FCLM を開いていない画面から裏で読む

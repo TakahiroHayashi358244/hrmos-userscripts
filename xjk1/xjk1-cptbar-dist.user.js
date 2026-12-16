@@ -1,9 +1,10 @@
 // ==UserScript==
 // @name         XJK1 CPT別 未Pick（Picker Eligibilities のヘッダー・Rodeo の表の下）
 // @namespace    gworker.xjk1.pickview
-// @version      6.0.0
+// @version      6.0.1
 // @description  CPT別 未Pick の表示と進捗の送信。画面を開くたびに GitHub から安定版の本体を読み込んで動かす（フロアのPC用）
 // @match        https://fc-eligibility-website.fe.aftx.amazonoperations.app/*
+// @match        https://fc-picking-eligibility.fe.aft.amazonoperations.app/*
 // @match        https://rodeo-fe.amazon.com/XJK1/*
 // @match        https://rodeo-*.amazon.com/XJK1/*
 // @match        https://rodeo.fe.aftx.amazonoperations.app/XJK1/*
