@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.45.0（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.45.1（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,11 +6,11 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.45.0'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.45.1'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
-    penPopup: false,        // 鉛筆を押したら修正画面を小窓で開く
+    penPopup: true,         // 鉛筆を押したら修正画面を小窓で開く
     waitAfterAction: 1500,  // 1件ごとの待ち時間(ms)
     timeoutMs: 60000,       // 1回の通信の最大待ち(ms)
     lateToleranceMin: 5,    // 予定より何分遅い打刻を「遅れ」とするか
@@ -30,6 +30,7 @@
   let S = (() => { try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}')); } catch (e) { return Object.assign({}, DEFAULTS); } })();
   if (S.timeoutMs === 30000) S.timeoutMs = 60000;
   const saveSettings = () => localStorage.setItem(LS_SETTINGS, JSON.stringify(S));
+  if (!S.penOn1) { S.penPopup = true; S.penOn1 = true; saveSettings(); } // 鉛筆ポップアップは初期値をオンにした（1回だけオンに）
   if (S.learnDays === 31 && !S.learn14) { S.learnDays = 14; S.learn14 = true; saveSettings(); } // 初期値を14日に戻した（31日のままの人は1回だけ14日に）
   // 学習とサマリの未承認は、同じ日数（さかのぼる日数）を使う
   S.pendDays = S.learnDays;
@@ -1922,7 +1923,8 @@
   .hba-in input.hba-bad{border-color:#e5484d !important;background:#fff1f1 !important}
   .hba-in button.hq,.hba-in button.hq:disabled{background:#e5e7eb !important;color:#6b7280 !important;border-color:#d1d5db !important;cursor:default !important;opacity:1}
   .hba-in .tg.hopen{cursor:pointer;user-select:none}
-  .hba-pen{position:absolute;left:0;bottom:calc(100% + 6px);display:flex;align-items:center;gap:4px;font-size:12px;font-weight:normal;color:#475569;white-space:nowrap;cursor:pointer;z-index:1}
+  .hba-pen{display:flex;align-items:center;justify-content:center;gap:3px;margin:4px auto 0;padding:2px 4px;max-width:100%;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:4px;background:#fff;font-size:10px;line-height:1.2;font-weight:normal;color:#475569;cursor:pointer;text-align:left}
+  .hba-pen span{white-space:normal;word-break:keep-all}
   .hba-pen input{-webkit-appearance:checkbox !important;appearance:auto !important;display:inline-block !important;position:static !important;opacity:1 !important;visibility:visible !important;width:16px !important;height:16px !important;margin:0 !important;clip:auto !important;pointer-events:auto !important}
   .hba-in .tg.hopen:hover{box-shadow:inset 0 0 0 1px currentColor;filter:brightness(.97)}
   `;
@@ -2063,9 +2065,8 @@
     if (dth && !dth.querySelector('.hba-pen')) {
       const lb = document.createElement('label');
       lb.className = 'hba-pen';
-      lb.innerHTML = '<input type="checkbox">鉛筆ポップアップ';
-      // 見出しの中だと切れるので、日付の枠のすぐ上に浮かせる
-      if (getComputedStyle(dth).position === 'static') dth.style.position = 'relative';
+      lb.innerHTML = '<input type="checkbox"><span>鉛筆ポップアップ</span>';
+      // 日付の文字の下に、枠付きで置く
       dth.appendChild(lb);
       const cb = lb.querySelector('input');
       cb.checked = !!S.penPopup;
