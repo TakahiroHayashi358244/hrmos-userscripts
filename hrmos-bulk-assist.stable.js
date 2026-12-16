@@ -1,4 +1,4 @@
-// HRMOS勤怠 一括アシスト 本体 v5.42.2（読み込み用スクリプトから実行される）
+// HRMOS勤怠 一括アシスト 本体 v5.43.1（読み込み用スクリプトから実行される）
 
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
   if (!/\/bulk_approvals(\/|$)/.test(location.pathname) && !window.__HBA_PAGE_DATE) return;
 
   /* ================= 設定 ================= */
-  const HBA_VER = '5.42.2'; // 本体の版（サマリの見出しに出す）
+  const HBA_VER = '5.43.1'; // 本体の版（サマリの見出しに出す）
   const LS_SETTINGS = 'hba_settings_v3';
   const LS_LOG = 'hba_log_v3';
   const DEFAULTS = {
@@ -233,6 +233,14 @@
       // 予定は出勤なのに打刻が1つもない人 → ②休みの区分変更へ
       r.noShow = !r.approved && /出勤/.test(r.kubunActual) &&
         !r.startReg && !r.startPunch && !r.endReg && !r.endPunch;
+      // 当日：まだ来ていない人を休みにしない。いつもの出勤時刻より前なら「出勤前」
+      r.notYet = null; r.offUnsure = false;
+      if (r.noShow && isTodayPage) {
+        const b = baseOf(r.empNo);
+        const now = new Date(), nm = now.getHours() * 60 + now.getMinutes();
+        if (b && isTime(b.time)) { if (nm < toMin(b.time) + 30) { r.notYet = b.time; r.noShow = false; } }
+        else r.offUnsure = true; // いつもの時刻が分からない人は、①にはするがチェックは付けない
+      }
       if (r.noShow) r.tab = 'off';
       computeSteps(r);
       if (r.tab === 'ok' && !r.ready) r.tab = 'startfirst';
@@ -858,18 +866,20 @@
   $('#hba-setbtn').onclick = () => {
     setBox.classList.toggle('open');
     setBox.innerHTML = SET_FIELDS.map(([k, l]) => `<label>${l}<input type="${typeof DEFAULTS[k] === 'string' ? 'text' : 'number'}" data-k="${k}" value="${S[k]}"></label>`).join('') +
+      `<label>表示の大きさ<select id="hba-zoom">${[['auto', '自動'], ['1', '100%'], ['0.95', '95%'], ['0.9', '90%'], ['0.85', '85%'], ['0.8', '80%'], ['0.75', '75%']].map(([v, t]) => `<option value="${v}" ${String(S.zoomMode || 'auto') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` +
       `<label class="cb"><input type="checkbox" id="hba-showall" ${S.showAll ? 'checked' : ''}>全ページを1画面に表示（次回の読み込みから）</label>` +
       `<label class="cb"><input type="checkbox" id="hba-live" ${S.dryRun ? '' : 'checked'}>本番モード（HRMOSに保存する）</label>` +
-      `<div style="grid-column:1/-1;display:flex;gap:8px"><button class="p" id="hba-setsave">保存</button><button id="hba-setdef">初期値に戻す</button><button id="hba-zoomreset" title="入りきらないときに自動で縮小した画面の大きさを元に戻し、測り直します">表示の大きさを測り直す</button></div>`;
+      `<div style="grid-column:1/-1;display:flex;gap:8px"><button class="p" id="hba-setsave">保存</button><button id="hba-setdef">初期値に戻す</button></div>`;
     // 初期値に戻す：入力欄を初期値にするだけ（［保存］を押すまで反映しない）。本番モードのチェックはそのまま
     setBox.querySelector('#hba-setdef').onclick = () => {
       setBox.querySelectorAll('input[data-k]').forEach((i) => (i.value = DEFAULTS[i.dataset.k]));
       setBox.querySelector('#hba-showall').checked = DEFAULTS.showAll;
     };
-    setBox.querySelector('#hba-zoomreset').onclick = () => { setZoom(1); location.reload(); };
     setBox.querySelector('#hba-setsave').onclick = () => {
       setBox.querySelectorAll('input[data-k]').forEach((i) => (S[i.dataset.k] = typeof DEFAULTS[i.dataset.k] === 'string' ? fixTime(i.value) : Number(i.value)));
       S.showAll = setBox.querySelector('#hba-showall').checked;
+      const zm = setBox.querySelector('#hba-zoom').value;
+      if (zm !== String(S.zoomMode || 'auto')) { S.zoomMode = zm; saveSettings(); setZoom(zm === 'auto' ? 1 : Number(zm)); zoomTried = false; }
       const live = setBox.querySelector('#hba-live').checked;
       if (live === S.dryRun) {
         if (live && !confirm('本番モードに切り替えます。以降の操作はHRMOSに保存されます。よろしいですか？')) setBox.querySelector('#hba-live').checked = false;
@@ -926,7 +936,7 @@
     ROWS = allRows();
     // 初回は対象になる行にチェックを付けておく
     // 直す所が2つ以上ある人はチェックしない（1人ずつ確認する）
-    ROWS.filter((r) => (r.ready || (r.brk && r.brk.need) || (r.endFix && r.endFix.auto) || r.noShow) && fixCount(r) <= 1 && !(r.workId in rowState) && !checked.has('_init_' + r.workId)).forEach((r) => { checked.add(r.workId); checked.add('_init_' + r.workId); preSel.add(r.workId); });
+    ROWS.filter((r) => (r.ready || (r.brk && r.brk.need) || (r.endFix && r.endFix.auto) || (r.noShow && !r.offUnsure)) && fixCount(r) <= 1 && !(r.workId in rowState) && !checked.has('_init_' + r.workId)).forEach((r) => { checked.add(r.workId); checked.add('_init_' + r.workId); preSel.add(r.workId); });
     renderInline();
     applyFilter();
     renderBar();
@@ -1936,6 +1946,7 @@
       return `<span class="tg g">${esc(doneNote[r.workId] || '処理済')}</span>`;
     }
     if (r.approved) return '';
+    if (r.notYet) return `<span class="tg n">出勤前 ${esc(r.notYet)}</span>`;
     // 失敗の表示は列の幅に影響させない（項目の並びを崩さない）
     const errMsg = (m) => (/Failed to fetch|NetworkError|aborted/i.test(m || '') ? '通信できませんでした（時間切れの可能性）' : (m || 'ログ参照'));
     const err = rowState[r.workId] === 'err' ? `<span class="hc-err" title="${esc(errNote[r.workId] || '')}">失敗：${esc(errMsg(errNote[r.workId]))}</span>` : '';
@@ -2025,7 +2036,12 @@
 
   // 備考の見出しに「全て選択」「選択を承認」を置く
   // ページ全体の縮小（ブラウザの拡大縮小と同じ見え方）。PCごとに覚える
-  let pageZoom = (() => { const z = parseFloat(localStorage.getItem('hba_zoom') || '1'); return z > 0.5 && z <= 1 ? z : 1; })();
+  // 表示の大きさ：設定で「自動」なら、入りきらないときだけ1回で必要な分だけ縮小する（80%より小さくしない）
+  let zoomTried = false;
+  let pageZoom = (() => {
+    if (S.zoomMode && S.zoomMode !== 'auto') return Number(S.zoomMode);
+    const z = parseFloat(localStorage.getItem('hba_zoom') || '1'); return z >= 0.8 && z <= 1 ? z : 1;
+  })();
   const setZoom = (z) => {
     pageZoom = z;
     document.documentElement.style.zoom = z < 1 ? String(z) : '';
@@ -2084,7 +2100,12 @@
         if (over > need) need = over;
       });
       // 画面が狭くて入りきらないPCでは、ページ全体を少しずつ縮小して、同じ並びのまま収める（縮小率はこのPCに覚える）
-      if (need > 1 && pageZoom > 0.6) { setZoom(Math.round((pageZoom - 0.05) * 100) / 100); requestAnimationFrame(() => renderHead()); return; }
+      if (need > 1 && !zoomTried && (S.zoomMode || 'auto') === 'auto' && pageZoom > 0.8) {
+        zoomTried = true;
+        const w = th.getBoundingClientRect().width || 1;
+        const z = Math.max(0.8, Math.floor(pageZoom * (w / (w + need + 12)) * 100) / 100);
+        setZoom(z); requestAnimationFrame(() => renderHead()); return;
+      }
       // 合わせる相手のボタンがないときは寄せない。見出しの枠からはみ出さないよう上限も付ける
       const act = shown('#editGraphTable .hba-act button')[0];
       const g = box.querySelector('.hg-reg'), ga = box.querySelector('.hg-app');
