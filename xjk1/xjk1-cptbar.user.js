@@ -1,11 +1,12 @@
 // ==UserScript==
 // @name         XJK1 CPT別 未Pick（最新・管理者用）
 // @namespace    gworker.xjk1.pickview
-// @version      1.0.2
+// @version      1.0.3
 // @description  CPT別 未Pick の表示と進捗の送信。画面を開くたびに GitHub から最新の本体を読み込んで動かす（管理者のPCで試す用。フロア用と同時に入れない）
 // @match        https://fc-eligibility-website.fe.aftx.amazonoperations.app/*
 // @match        https://fc-picking-eligibility.fe.aft.amazonoperations.app/*
 // @match        https://fclm-portal.amazon.com/*
+// @match        https://fclm-portal-nrt.nrt.proxy.amazon.com/*
 // @match        https://rodeo-fe.amazon.com/XJK1/*
 // @match        https://rodeo-*.amazon.com/XJK1/*
 // @match        https://rodeo.fe.aftx.amazonoperations.app/XJK1/*
@@ -20,6 +21,7 @@
 // @connect      rodeo-fe.amazon.com
 // @connect      amazon.com
 // @connect      fclm-portal.amazon.com
+// @connect      fclm-portal-nrt.nrt.proxy.amazon.com
 // @connect      picking-console.fe.aftx.amazonoperations.app
 // @connect      qifcr.fe.aftx.amazonoperations.app
 // @connect      identitytoolkit.googleapis.com

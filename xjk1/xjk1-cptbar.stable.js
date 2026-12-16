@@ -4,9 +4,9 @@
 (function () {
   'use strict';
   // 古い版（名前の違う同じスクリプト）が同じ画面に出していたら外して、この版だけにする
-  if (/fclm-portal\.amazon\.com$/.test(location.host)) return;   // v5.4：FCLM の画面ではバーは出さない（送信だけ動かす）
+  if (/^fclm-portal[\w.-]*\.amazon\.com$/.test(location.host)) return;   // v5.4：FCLM の画面ではバーは出さない（送信だけ動かす）
   document.querySelectorAll('#xjk1-cptbar').forEach((e) => e.remove());
-  const VER = '5.4.0';
+  const VER = '5.5.0';
   const FC = 'XJK1';
   const EVERY_SEC = 120;   // Rodeo の明細（CSV）を読む間隔
   const BACK_H = 36, AHEAD_H = 24 * 7;   // 読む CPT の範囲（今から36時間前〜7日先）
@@ -258,11 +258,13 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
 //       Rodeo・Picking Console・FCLM の画面を開かなくても、このPCのログインのまま裏で読みます（v4.1：FCLM も）。送信役のPCが止まったら（3分）、別のPCが引き継ぎます。
 (function () {
   'use strict';
-  const VER = '5.4.0';
+  const VER = '5.5.0';
   function fclmMain() {
   'use strict';
-  const REMOTE = !/fclm-portal\.amazon\.com$/.test(location.host);   // v4.1：FCLM を開いていない画面から裏で読む
-  const FCLM = 'https://fclm-portal.amazon.com';
+  const REMOTE = !/^fclm-portal[\w.-]*\.amazon\.com$/.test(location.host);   // v4.1：FCLM を開いていない画面から裏で読む
+  // v5.5：FCLM のアドレス（fclm-portal.amazon.com・fclm-portal-nrt.nrt.proxy.amazon.com）。開いた FCLM のアドレスを覚えて、裏で読むときもそこを使う
+  if (!REMOTE) GM_setValue('fclmOrigin', location.origin);
+  const FCLM = REMOTE ? GM_getValue('fclmOrigin', 'https://fclm-portal.amazon.com') : location.origin;
   const ftext = async (path) => { const r = await xfetch(FCLM + path); return r.text(); };
   /* ===== 設定 ===== */
   const WAREHOUSE = 'XJK1';
@@ -1241,7 +1243,7 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
   /* ===== 開いているサイトで処理を分ける（片方でエラーが出ても、ほかには影響しない） ===== */
   const host = location.host;
   try {
-    if (/fclm-portal\.amazon\.com$/.test(host)) fclmMain();
+    if (/^fclm-portal[\w.-]*\.amazon\.com$/.test(host)) fclmMain();
     else {   // v4.0：Rodeo・Picking Console・Picker Eligibilities のどの画面でも、両方を動かす（同じPCでは種類ごとに1タブだけ）
       try { rodeoMain(); } catch (e) { console.error('[XJK1 進捗送信] Rodeo', e); }
       try { pickMain(); } catch (e) { console.error('[XJK1 進捗送信] Picking Console', e); }
