@@ -6,7 +6,7 @@
   // 古い版（名前の違う同じスクリプト）が同じ画面に出していたら外して、この版だけにする
   if (/^fclm-portal[\w.-]*\.amazon\.com$/.test(location.host)) return;   // v5.4：FCLM の画面ではバーは出さない（送信だけ動かす）
   document.querySelectorAll('#xjk1-cptbar').forEach((e) => e.remove());
-  const VER = '5.10.0';
+  const VER = '5.11.0';
   const FC = 'XJK1';
   const EVERY_SEC = 120;   // Rodeo の明細（CSV）を読む間隔
   const BACK_H = 36, AHEAD_H = 24 * 7;   // 読む CPT の範囲（今から36時間前〜7日先）
@@ -258,7 +258,7 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
 //       Rodeo・Picking Console・FCLM の画面を開かなくても、このPCのログインのまま裏で読みます（v4.1：FCLM も）。送信役のPCが止まったら（3分）、別のPCが引き継ぎます。
 (function () {
   'use strict';
-  const VER = '5.10.0';
+  const VER = '5.11.0';
   function fclmMain() {
   'use strict';
   const REMOTE = !/^fclm-portal[\w.-]*\.amazon\.com$/.test(location.host);   // v4.1：FCLM を開いていない画面から裏で読む
@@ -461,6 +461,7 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
       } catch (err) { log(`${p.name}：${err.message}`); }
     };
     for (const p of procs) { await one(p); await sleep(150); }
+    { const all = GM_getValue('procAllN', 0); const hh = new Date(s).getHours(); if (procs.length >= all && hh >= 9 && hh < 18) GM_setValue('procHitFull', Date.now()); }   // 昼の時間帯を全部読んだ印
     Object.values(C).forEach((o) => { delete o._; o.u = Math.round(o.u); o.h = Math.round(o.h * 100) / 100; });
     Object.values(F).forEach((o) => { o.u = Math.round(o.u); o.h = Math.round(o.h * 100) / 100; });
     await fbPut(`${ROOT}/fclm/${dkey(s)}/${p2(new Date(s).getHours())}`, { at: Date.now(), to: e, c: C, f: F, uom: UOM, v: VER });   // uom＝ケース（Jobs）で数えた印
@@ -496,12 +497,14 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
         if (sd && sd.id && sd.id !== pcId() && sd.at > Date.now() - 20 * 60000) { setSt(`FCLM は別のPC（${sd.name}）が送信中`); busy = false; return; }
       }
       setSt('送信中…');
-      const procs = await processList();
+      const procs = await processList(); GM_setValue('procAllN', procs.length);
       const now = Date.now(), cur = new Date(now); cur.setMinutes(0, 0, 0);
       const n = hoursBack || (cur.getTime() > now - 20 * 60000 ? 2 : 1);   // 正時すぎは前の時間帯も仕上げる
       let last = null;
       // v5.9：取り直し（今と1つ前の時間帯より前）は、この7日間に行のあった Process だけを読んで速くする（今の時間帯は全部読む）
-      const hit = GM_getValue('procHit', {}), hitP = procs.filter((p) => hit[p.id] && Date.now() - hit[p.id] < 7 * 86400000);
+      //   v5.11：全部の Process を読んだ時間帯が、昼の時間帯で1回以上あるときだけ絞る（夜の時間帯だけで覚えると、昼の Process が抜けるため）
+      const hit = GM_getValue('procHit', {}), fullOk = Date.now() - (GM_getValue('procHitFull', 0) || 0) < 7 * 86400000;
+      const hitP = fullOk ? procs.filter((p) => hit[p.id] && Date.now() - hit[p.id] < 7 * 86400000) : [];
       for (let i = n - 1; i >= 0; i--) last = await sendSlot(cur.getTime() - i * HR, i >= 2 && hitP.length ? hitP : procs, log);
       await fbPut(`${ROOT}/fclmAt`, Date.now());
       try { await fbPut(`${ROOT}/diag/fclm`, { at: Date.now(), ver: VER, p: DIAG }); } catch (e) { /* 診断は送れなくてもよい */ }
