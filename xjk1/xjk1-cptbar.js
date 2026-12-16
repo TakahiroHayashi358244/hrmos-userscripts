@@ -6,7 +6,7 @@
   // 古い版（名前の違う同じスクリプト）が同じ画面に出していたら外して、この版だけにする
   if (/^fclm-portal[\w.-]*\.amazon\.com$/.test(location.host)) return;   // v5.4：FCLM の画面ではバーは出さない（送信だけ動かす）
   document.querySelectorAll('#xjk1-cptbar').forEach((e) => e.remove());
-  const VER = '5.9.0';
+  const VER = '5.10.0';
   const FC = 'XJK1';
   const EVERY_SEC = 120;   // Rodeo の明細（CSV）を読む間隔
   const BACK_H = 36, AHEAD_H = 24 * 7;   // 読む CPT の範囲（今から36時間前〜7日先）
@@ -258,7 +258,7 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
 //       Rodeo・Picking Console・FCLM の画面を開かなくても、このPCのログインのまま裏で読みます（v4.1：FCLM も）。送信役のPCが止まったら（3分）、別のPCが引き継ぎます。
 (function () {
   'use strict';
-  const VER = '5.9.0';
+  const VER = '5.10.0';
   function fclmMain() {
   'use strict';
   const REMOTE = !/^fclm-portal[\w.-]*\.amazon\.com$/.test(location.host);   // v4.1：FCLM を開いていない画面から裏で読む
@@ -465,6 +465,8 @@ select{height:100%;font-size:13px;font-weight:800;font-family:inherit;padding:0 
     Object.values(F).forEach((o) => { o.u = Math.round(o.u); o.h = Math.round(o.h * 100) / 100; });
     await fbPut(`${ROOT}/fclm/${dkey(s)}/${p2(new Date(s).getHours())}`, { at: Date.now(), to: e, c: C, f: F, uom: UOM, v: VER });   // uom＝ケース（Jobs）で数えた印
     GM_setValue('lastCols', lastCols ? lastCols.H : null);
+    // v5.10：時間帯を1つ送るたびに FCLM の送信役の印を新しくする（取り直しが長くかかっても、ほかの PC が二重に始めないように）
+    fb3.put('senderF', { id: pcId(), name: pcName(), at: Date.now(), ver: VER }).catch(() => {});
     return C;
   }
   // 配置ダッシュボードの FCST（日付を持たない）を、今のシフトの値として記録する
