@@ -1,4 +1,4 @@
-// HFO1 マスターPC 本体：IDX End Date超過アラート・ドック連携（元の版 1.61.1）
+// HFO1 マスターPC 本体：IDX End Date超過アラート・ドック連携（元の版 1.61.2）
 // 読み込み用スクリプト（hfo1-master.user.js）が GitHub から読んで動かす。Tampermonkey に直接入れない。
 
 (function () {
@@ -649,6 +649,13 @@
 
   // 指示を1件だけ確保して実行する（同じ指示を複数タブが実行しないよう、確保後に読み直して確認）
   function claimAndRun(key, cmd) {
+    // 1.61.2：手で追加したカード（横持ちなど。ID が M で始まり数字でない）は IDX に無い便なので、開かずに片づける
+    //         （詳細画面が開けずに90秒待ち、ほかの指示が後ろで待たされるのを防ぐ。失敗にするとダッシュボードが送り直すので「済み」にする）
+    if (cmd && !/^\d{6,}$/.test(String(cmd.id || '').trim())) {
+      dockRequest('PATCH', `${DOCK.CMD_PATH}/${key}`, { state: 'done', skipped: 1, doneAt: Date.now(), message: 'IDX の便ではないため送りません（手で追加したカード）', by: TAB_ID }, () => {});
+      setTimeout(pollCommands, 300);
+      return;
+    }
     setRevBusy(true, cmd && cmd.id ? String(cmd.id) : '');
     dockRequest('PATCH', `${DOCK.CMD_PATH}/${key}`, { state: 'running', claimedBy: TAB_ID, claimAt: Date.now() }, (ok, info) => {
       if (!ok) { setRevBusy(false); revState = `指示を受け取れませんでした: ${info}`; scheduleCheck(); return; }
