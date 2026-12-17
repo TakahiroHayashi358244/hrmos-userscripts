@@ -38,7 +38,8 @@ https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/x
 - 同じ画面を2つ開いたときは片方だけが動く（もう片方は「ほかのタブで動いています」を出して待つ）
 
 ## ファイル
-- `hfo1/hfo1-master.user.js`：マスターPCに入れる読み込み用スクリプト（前の IDX・Rodeo・Picking Console・FC Eligibility のスクリプトは止める）
+- `hfo1/hfo1-master.user.js`：マスターPCに入れる読み込み用スクリプト（boot）。仕組み（core）を読んで動かすだけ。入れ直しが要るのは @match・@connect・@grant を足すときだけ
+- `hfo1/core.stable.js`：仕組み（タブの見張り・二重起動の防止・本体の読み込みと更新・設定・AFT-X Menu の自動操作）。直したら version.json の core を上げる
 - `hfo1/<本体>.stable.js`：安定版の本体（マスターPCが使う）。`idx`・`rodeo`・`picking`・`elig`・`sup`（見守り）
 - `hfo1/<本体>.js`：調整中の本体（設定で「調整中の版」にしたPCだけが使う）
 - `hfo1/version.json`：本体ごとの版。**本体を直したら必ず版を上げる**（各PCは10分ごとにここを見て、変わった本体だけ取りに行く）
