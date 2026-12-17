@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HFO1 マスターPC（読み込み用）
 // @namespace    gworker.hfo1.master
-// @version      1.0.4
+// @version      1.0.5
 // @description  マスターPCのスクリプト（IDX・Rodeo・Picking Console・FC Eligibility）を GitHub から読み込んで動かす。ドックマスターの画面からほかの画面を裏で開いて見守る。同じ画面を2つ開いても片方だけが動く
 // @match        https://idx.fe.aftx.amazonoperations.app/*
 // @match        https://*.idx-website.aft.amazon.dev/*
@@ -11,6 +11,7 @@
 // @include      https://rodeo-*.amazon.com/*
 // @match        https://picking-console.fe.aftx.amazonoperations.app/*
 // @match        https://fc-eligibility-website.fe.aftx.amazonoperations.app/*
+// @match        https://menu.fe.aftx.amazonoperations.app/*
 // @run-at       document-start
 // @grant        unsafeWindow
 // @grant        GM_addStyle
@@ -47,7 +48,7 @@
 // 秘密の値（Rodeo の送信先など）は GitHub に置かず、このPCの設定（設定コード）に入れる。
 (function () {
   'use strict';
-  const LOADER_VER = '1.0.4';
+  const LOADER_VER = '1.0.5';
   const BASE = 'https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/hfo1/';
   const CHECK_MIN = 10;          // 新しい版を確かめる間隔（分）
   const LOCK_STALE = 3 * 60000;  // 動いているタブの合図がこれだけ途絶えたら止まったとみなす
@@ -352,6 +353,48 @@
       b.appendChild(no);
     };
     setTimeout(ask, 1500);
+  }
+
+  // ---------- AFT-X Menu の倉庫選び（見守りが開いたタブがここで止まったとき、HFO1 を選ぶ） ----------
+  if (H === 'menu.fe.aftx.amazonoperations.app' && !inFrame && g('hfo1_role', '') === 'pc1') {
+    // 見守りが開いた画面の控え {本体名: {url, at, used, usedAt, fwd, tab}}。開いたタブがいくつも止まっていたら、1タブに1つずつ受け持つ
+    let all = jget('hfo1_last_open') || {};
+    const save = () => { const cur = jget('hfo1_last_open') || {}; cur[pend.m] = pend; all = cur; s('hfo1_last_open', JSON.stringify(cur)); };
+    const SITE = 'HFO1';
+    const mine = Object.keys(all).map((k) => all[k]).find((p) => p && p.tab === TAB);
+    const pend = mine || Object.keys(all).map((k) => all[k]).filter((p) => p && !p.used && !p.tab && Date.now() - p.at < 3 * 60000).sort((a, b) => a.at - b.at)[0];
+    if (pend && !mine) { pend.tab = TAB; save(); }   // 先に受け持ちを書く（同時に開いたタブが同じ画面を取らないように）
+    if (pend && !pend.used && Date.now() - pend.at < 3 * 60000) {   // 見守りが開いて3分以内のときだけ（人が自分で開いた AFT-X Menu には触らない）
+      const t0 = Date.now(); let clicked = false;
+      const find = () => [...document.querySelectorAll('button,a,[role="button"]')].find((b) => (b.textContent || '').trim() === SITE);
+      const tick = () => {
+        if (clicked || Date.now() - t0 > 30000) return;
+        const cur = (jget('hfo1_last_open') || {})[pend.m];
+        if (cur && cur.tab && cur.tab !== TAB) { location.reload(); return; }   // ほかのタブが同じ画面を受け持った：選び直す
+        let b = find();
+        if (!b) {
+          const inp = document.querySelector('input[placeholder*="Site" i],input[type="search"],input[type="text"]');
+          if (inp && inp.value !== SITE) {
+            const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+            try { set.set.call(inp, SITE); } catch (e) { inp.value = SITE; }
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+          b = find();
+        }
+        if (b) {
+          clicked = true;
+          pend.used = 1; pend.usedAt = Date.now(); pend.tab = TAB; save();
+          b.click();
+          return;
+        }
+        setTimeout(tick, 500);
+      };
+      const go = () => { if (document.body) setTimeout(tick, 800); else setTimeout(go, 200); };
+      go();
+    } else if (pend && pend.used && !pend.fwd && Date.now() - (pend.usedAt || 0) < 60000 && pend.url && !/\/location/.test(location.pathname)) {
+      // HFO1 を選んだあと、元の画面に戻らず AFT-X Menu のままのとき：開こうとしていた画面へ進む
+      setTimeout(() => { if (location.hostname === H) { pend.fwd = 1; save(); location.href = pend.url; } }, 4000);
+    }
   }
 
   if (!mod) return;
