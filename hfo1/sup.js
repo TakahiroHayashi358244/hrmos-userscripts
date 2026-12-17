@@ -53,8 +53,15 @@
 
   // ---------- 止まった画面を開き直す ----------
   const dataReload = {};
+  // 1.0.2：画面は1つずつ開く（AFT-X のログインの受け渡しを同時にすると、どれかが「561 Authentication Error」になるため）
+  const SEQ_MS = 45000;
+  const lastAnyOpen = () => Math.max(0, ...MODS.map((y) => {
+    const op = GM_getValue('hfo1_opened_' + y.m, 0) || 0;
+    return alive(lockOf(y.m)) && (lockOf(y.m).at > op) ? 0 : op;   // もう動き出した画面は待たない
+  }));
   function tick() {
     const sys = jget('rodeo:rss_sys_cache');
+    let openedNow = Date.now() - lastAnyOpen() < SEQ_MS;
     MODS.forEach((x) => {
       const l = lockOf(x.m);
       if (alive(l)) {
@@ -72,6 +79,8 @@
       if (w && Date.now() - w.at < 40000) return;   // 待っているタブがあれば、そのタブが引き継ぐ
       if (Date.now() - (GM_getValue('hfo1_opened_' + x.m, 0) || 0) < OPEN_WAIT) return;
       if (tries(x.m).length >= TRY_MAX) return;
+      if (openedNow) return;   // ほかの画面を開いている途中：次の回に開く
+      openedNow = true;
       openTab(x, false);
     });
     draw();

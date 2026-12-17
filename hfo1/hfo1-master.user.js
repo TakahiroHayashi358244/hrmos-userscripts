@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HFO1 マスターPC（読み込み用）
 // @namespace    gworker.hfo1.master
-// @version      1.0.5
+// @version      1.0.6
 // @description  マスターPCのスクリプト（IDX・Rodeo・Picking Console・FC Eligibility）を GitHub から読み込んで動かす。ドックマスターの画面からほかの画面を裏で開いて見守る。同じ画面を2つ開いても片方だけが動く
 // @match        https://idx.fe.aftx.amazonoperations.app/*
 // @match        https://*.idx-website.aft.amazon.dev/*
@@ -48,7 +48,7 @@
 // 秘密の値（Rodeo の送信先など）は GitHub に置かず、このPCの設定（設定コード）に入れる。
 (function () {
   'use strict';
-  const LOADER_VER = '1.0.5';
+  const LOADER_VER = '1.0.6';
   const BASE = 'https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/hfo1/';
   const CHECK_MIN = 10;          // 新しい版を確かめる間隔（分）
   const LOCK_STALE = 3 * 60000;  // 動いているタブの合図がこれだけ途絶えたら止まったとみなす
@@ -364,6 +364,15 @@
     const mine = Object.keys(all).map((k) => all[k]).find((p) => p && p.tab === TAB);
     const pend = mine || Object.keys(all).map((k) => all[k]).filter((p) => p && !p.used && !p.tab && Date.now() - p.at < 3 * 60000).sort((a, b) => a.at - b.at)[0];
     if (pend && !mine) { pend.tab = TAB; save(); }   // 先に受け持ちを書く（同時に開いたタブが同じ画面を取らないように）
+    // 「561 Authentication Error」などで止まったとき：少し待って、開こうとしていた画面を開き直す（2回まで）
+    const errPage = () => /Authentication Error|^\s*5\d\d\b/i.test((document.title || '') + ' ' + ((document.body && document.body.innerText) || '').slice(0, 200));
+    const tryErr = () => {
+      if (!pend || !pend.url || !document.body || !errPage()) return;
+      if ((pend.err || 0) >= 2) return;
+      pend.err = (pend.err || 0) + 1; pend.used = 0; pend.at = Date.now(); save();
+      setTimeout(() => { location.href = pend.url; }, 5000 + Math.random() * 5000);
+    };
+    setTimeout(tryErr, 1500);
     if (pend && !pend.used && Date.now() - pend.at < 3 * 60000) {   // 見守りが開いて3分以内のときだけ（人が自分で開いた AFT-X Menu には触らない）
       const t0 = Date.now(); let clicked = false;
       const find = () => [...document.querySelectorAll('button,a,[role="button"]')].find((b) => (b.textContent || '').trim() === SITE);
