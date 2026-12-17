@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HFO1 マスターPC（読み込み用）
 // @namespace    gworker.hfo1.master
-// @version      1.0.6
+// @version      1.0.7
 // @description  マスターPCのスクリプト（IDX・Rodeo・Picking Console・FC Eligibility）を GitHub から読み込んで動かす。ドックマスターの画面からほかの画面を裏で開いて見守る。同じ画面を2つ開いても片方だけが動く
 // @match        https://idx.fe.aftx.amazonoperations.app/*
 // @match        https://*.idx-website.aft.amazon.dev/*
@@ -26,6 +26,7 @@
 // @grant        GM_openInTab
 // @grant        GM_registerMenuCommand
 // @grant        GM_info
+// @grant        window.close
 // @connect      raw.githubusercontent.com
 // @connect      hooks.slack.com
 // @connect      identitytoolkit.googleapis.com
@@ -48,7 +49,7 @@
 // 秘密の値（Rodeo の送信先など）は GitHub に置かず、このPCの設定（設定コード）に入れる。
 (function () {
   'use strict';
-  const LOADER_VER = '1.0.6';
+  const LOADER_VER = '1.0.7';
   const BASE = 'https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/hfo1/';
   const CHECK_MIN = 10;          // 新しい版を確かめる間隔（分）
   const LOCK_STALE = 3 * 60000;  // 動いているタブの合図がこれだけ途絶えたら止まったとみなす
@@ -368,16 +369,25 @@
     const errPage = () => /Authentication Error|^\s*5\d\d\b/i.test((document.title || '') + ' ' + ((document.body && document.body.innerText) || '').slice(0, 200));
     const tryErr = () => {
       if (!pend || !pend.url || !document.body || !errPage()) return;
-      if ((pend.err || 0) >= 2) return;
+      if ((pend.err || 0) >= 2) { try { window.close(); } catch (e) { /* noop */ } return; }   // 2回開き直してもだめ：このタブは閉じる
       pend.err = (pend.err || 0) + 1; pend.used = 0; pend.at = Date.now(); save();
       setTimeout(() => { location.href = pend.url; }, 5000 + Math.random() * 5000);
     };
     setTimeout(tryErr, 1500);
     if (pend && !pend.used && Date.now() - pend.at < 3 * 60000) {   // 見守りが開いて3分以内のときだけ（人が自分で開いた AFT-X Menu には触らない）
       const t0 = Date.now(); let clicked = false;
-      const find = () => [...document.querySelectorAll('button,a,[role="button"]')].find((b) => (b.textContent || '').trim() === SITE);
+      // 倉庫のボタン：ボタン以外の要素で作られていることもあるので、文字が「HFO1」だけの一番内側の要素を探す
+      const find = () => [...document.querySelectorAll('body *')].find((b) => !b.children.length && (b.textContent || '').trim() === SITE && b.offsetParent !== null);
+      const press = (el) => {
+        const t = el.closest('button,a,[role="button"],[role="option"],li') || el;
+        ['pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach((ev) => { try { t.dispatchEvent(new MouseEvent(ev, { bubbles: true, cancelable: true, view: window })); } catch (e) { /* noop */ } });
+        t.click();
+      };
+      const giveUp = () => { pend.fail = (pend.fail || 0) + 1; save(); try { window.close(); } catch (e) { /* noop */ } };   // 選べなかった：このタブは閉じる（たまらないように）
+      let entered = false;
       const tick = () => {
-        if (clicked || Date.now() - t0 > 30000) return;
+        if (clicked) return;
+        if (Date.now() - t0 > 40000) { giveUp(); return; }
         const cur = (jget('hfo1_last_open') || {})[pend.m];
         if (cur && cur.tab && cur.tab !== TAB) { location.reload(); return; }   // ほかのタブが同じ画面を受け持った：選び直す
         let b = find();
@@ -389,11 +399,15 @@
             inp.dispatchEvent(new Event('input', { bubbles: true }));
           }
           b = find();
+          if (!b && inp && inp.value === SITE && !entered && Date.now() - t0 > 4000) {   // 一覧で見つからない：入力欄で Enter
+            entered = true;
+            ['keydown', 'keypress', 'keyup'].forEach((ev) => inp.dispatchEvent(new KeyboardEvent(ev, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })));
+          }
         }
         if (b) {
           clicked = true;
           pend.used = 1; pend.usedAt = Date.now(); pend.tab = TAB; save();
-          b.click();
+          press(b);
           return;
         }
         setTimeout(tick, 500);
