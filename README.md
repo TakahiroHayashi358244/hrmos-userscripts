@@ -45,3 +45,8 @@ https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/x
 
 ## 秘密の値
 Rodeo の送信先（GAS の URL・トークン）などは GitHub に置かない。各PCの「HFO1 マスターPC の設定」に設定コードを貼って入れる。
+
+## マスターPC 2
+打刻（timeClock）の画面を開いておけば、間接打刻（laborTrackingKiosk）・ToT（Time Off Task）・Function Rollup・C4 を裏のタブで開いて見守る。
+本体：`punch`（打刻レポーター）・`kiosk`（間接打刻リレー）・`tot`（Time Off Task Alert）・`fr`（FR Activity Monitor）・`c4`（C4 オーダー送信）。
+打刻専用の鍵は GitHub に置かず、PC2 の設定コードで入れる。

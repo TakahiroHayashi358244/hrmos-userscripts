@@ -6,11 +6,22 @@
   'use strict';
   if (document.getElementById('hfo1-sup')) return;
   const STALE = (HFO1 && HFO1.staleMs) || 3 * 60000;
-  const MODS = [
+  // 1.1.0：PC2（打刻の画面）にも対応。見守る画面はPCの役割で決める
+  const ROLE = GM_getValue('hfo1_role', '') === 'pc2' ? 'pc2' : 'pc1';
+  const MODS_PC2 = [
+    { m: 'kiosk', n: '間接打刻', url: 'https://fcmenu-nrt-regionalized.corp.amazon.com/HFO1/laborTrackingKiosk', known: true },
+    { m: 'tot', n: 'ToT（Time Off Task）', url: '' },
+    { m: 'fr', n: 'Function Rollup', url: '' },
+    { m: 'c4', n: 'C4（オーダー）', url: '' },
+  ];
+  const HOME_NAME = ROLE === 'pc2' ? '打刻（この画面）' : 'IDX（この画面）';
+  const TITLE = ROLE === 'pc2' ? 'マスターPC 2' : 'マスターPC 1';
+  const MODS_PC1 = [
     { m: 'rodeo', n: 'Rodeo', url: 'https://rodeo.fe.aftx.amazonoperations.app/HFO1/ExSD', known: true, code: '1300', data: 'rodeoOrder/at', dataMin: 20 },
     { m: 'picking', n: 'Picking Console', url: 'https://picking-console.fe.aftx.amazonoperations.app/', data: 'pickLiveN/at', dataMin: 15 },
     { m: 'elig', n: 'FC Eligibility', url: 'https://fc-eligibility-website.fe.aftx.amazonoperations.app/' },
   ];
+  const MODS = ROLE === 'pc2' ? MODS_PC2 : MODS_PC1;
   const SYS_LIST = [
     { g: 1, k: 'dock/idxMaster/at', n: 'IDX マスタPC（ドック）', lim: 3 },
     { g: 1, k: 'rodeoOrder/at', n: 'Rodeo', lim: 10 },
@@ -93,7 +104,7 @@
   const box = document.createElement('div'); box.id = 'hfo1-sup';
   document.body.appendChild(box);
   const st = document.createElement('style');
-  st.textContent = '#hfo1-sup{position:fixed;left:12px;bottom:12px;z-index:2147483644;font:12px/1.35 "Yu Gothic UI","Meiryo",Arial,sans-serif;color:#1f2937;background:#fff;border:1px solid #d5d9d9;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.16);padding:6px 9px}' +
+  st.textContent = '#hfo1-sup{position:fixed;left:12px;bottom:12px;z-index:2147483600;font:12px/1.35 "Yu Gothic UI","Meiryo",Arial,sans-serif;color:#1f2937;background:#fff;border:1px solid #d5d9d9;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.16);padding:6px 9px}' +
     '#hfo1-sup .hd{display:flex;align-items:center;gap:8px;font-weight:bold;cursor:pointer;user-select:none;white-space:nowrap}#hfo1-sup .hd small{font-weight:normal;color:#64748b}' +
     '#hfo1-sup i{width:9px;height:9px;border-radius:50%;background:#cbd5e1;flex:none;display:inline-block}#hfo1-sup i.ok{background:#22c55e}#hfo1-sup i.wn{background:#f59e0b}#hfo1-sup i.ng{background:#ef4444}' +
     '#hfo1-sup .gs{display:flex;gap:8px;margin-top:6px;align-items:flex-start}#hfo1-sup .grp{border:1px solid #e2e8f0;border-radius:7px;padding:3px 8px;min-width:250px}' +
@@ -103,11 +114,11 @@
     '#hfo1-sup button{font:inherit;font-size:11px;padding:1px 7px;border:1px solid #cbd5e1;border-radius:5px;background:#fff;color:#334155;cursor:pointer}#hfo1-sup button:hover{border-color:#64748b}' +
     '#hfo1-sup .hd .rt{margin-left:auto;font-weight:normal;color:#475569}';
   document.head.appendChild(st);
-  let min = GM_getValue('hfo1_sup_min', false);
+  let min = GM_getValue('hfo1_sup_min', ROLE === 'pc2');   // PC2 は打刻の画面なので、最初はたたんでおく
 
   function tabRows() {
     const rows = [], bad = [];
-    rows.push('<div class="r"><i class="ok"></i><b>IDX（この画面）</b><span class="mu">' + esc((HFO1 && HFO1.ver) ? '版 ' + HFO1.ver : '') + '</span></div>');
+    rows.push('<div class="r"><i class="ok"></i><b>' + esc(HOME_NAME) + '</b><span class="mu"></span></div>');
     MODS.forEach((x) => {
       const l = lockOf(x.m), ok = alive(l), url = urlOf(x), tr = tries(x.m).length;
       const op = GM_getValue('hfo1_opened_' + x.m, 0) || 0;
@@ -141,19 +152,19 @@
       if (s === 'ng' || (s === 'wn' && !x.opt)) bad++;
       (G[x.g] = G[x.g] || []).push('<div class="r"><i class="' + s + '"></i><b>' + esc(x.n) + '</b><span class="' + (s === 'ok' ? 'mu' : s) + '">' + esc(tx) + '</span></div>');
     });
-    return { G, bad, at: c && c.at, old, start: c && c.st };
+    return { G, bad, at: c && c.at, old, start: c && c.st, none: !c };   // none：このPCでは接続状況を読んでいない（Rodeo が無いPC2）
   }
   function draw() {
     const t = tabRows(), y = sysRows();
     const bad = t.bad + (y.old ? 0 : y.bad);
     const dot = bad ? 'ng' : 'ok';
-    let html = '<div class="hd"><i class="' + dot + '"></i>マスターPC 1' +
+    let html = '<div class="hd"><i class="' + dot + '"></i>' + TITLE +
       (bad ? '<span class="ng">止まっている所 ' + bad + '</span>' : '') +
       '<small>' + (y.at && !y.old ? hm(y.at) + ' 時点' : '') + '　' + (min ? '＋ 開く' : '－ たたむ') + '</small>' +
       (y.start ? '<span class="rt">Rodeo 起動 <b>' + hm(y.start) + '</b>（' + dur(Date.now() - y.start) + '）</span>' : '') + '</div>';
     if (!min) {
       html += '<div class="gs"><div class="grp"><div class="gt">このPCの画面</div>' + t.html + '</div>' +
-        [1, 2].map((g) => '<div class="grp"><div class="gt">' + esc(SYS_G[g]) + '</div>' + (y.G[g] || []).join('') + '</div>').join('') + '</div>' +
+        (y.none ? [] : [1, 2]).map((g) => '<div class="grp"><div class="gt">' + esc(SYS_G[g]) + '</div>' + (y.G[g] || []).join('') + '</div>').join('') + '</div>' +
         '<div style="display:flex;gap:6px;margin-top:5px;justify-content:flex-end"><button data-a="set">設定</button></div>';
     }
     if (box.__h !== html) { box.innerHTML = html; box.__h = html; }

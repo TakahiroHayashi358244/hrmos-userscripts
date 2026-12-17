@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         HFO1 マスターPC（読み込み用）
 // @namespace    gworker.hfo1.master
-// @version      1.0.8
-// @description  マスターPCのスクリプト（IDX・Rodeo・Picking Console・FC Eligibility）を GitHub から読み込んで動かす。ドックマスターの画面からほかの画面を裏で開いて見守る。同じ画面を2つ開いても片方だけが動く
+// @version      1.1.0
+// @description  マスターPCのスクリプトを GitHub から読み込んで動かす。PC1：ドックマスター（IDX）から Rodeo・Picking Console・FC Eligibility を、PC2：打刻（timeClock）から間接打刻・ToT・Function Rollup・C4 を裏で開いて見守る。同じ画面を2つ開いても片方だけが動く
 // @match        https://idx.fe.aftx.amazonoperations.app/*
 // @match        https://*.idx-website.aft.amazon.dev/*
 // @match        https://idx-website.aft.amazon.dev/*
@@ -12,6 +12,14 @@
 // @match        https://picking-console.fe.aftx.amazonoperations.app/*
 // @match        https://fc-eligibility-website.fe.aftx.amazonoperations.app/*
 // @match        https://menu.fe.aftx.amazonoperations.app/*
+// @match        https://*.corp.amazon.com/*/timeClock*
+// @match        https://*.corp.amazon.com/*/laborTrackingKiosk*
+// @match        https://fcmenu-nrt-regionalized.corp.amazon.com/*
+// @match        https://fclm-portal.amazon.com/reports/timeOnTask*
+// @match        https://fclm-portal.amazon.com/reports/functionRollup*
+// @match        https://fclm-portal-nrt.nrt.proxy.amazon.com/reports/timeOnTask*
+// @match        https://fclm-portal-nrt.nrt.proxy.amazon.com/reports/functionRollup*
+// @match        https://ui.ap-northeast-1.prod.c4tool.jcfs.amazon.dev/HFO1/*
 // @run-at       document-start
 // @grant        unsafeWindow
 // @grant        GM_addStyle
@@ -25,6 +33,8 @@
 // @grant        GM_addValueChangeListener
 // @grant        GM_openInTab
 // @grant        GM_registerMenuCommand
+// @grant        GM_getTabs
+// @grant        GM_saveTab
 // @grant        GM_info
 // @grant        window.close
 // @connect      raw.githubusercontent.com
@@ -39,6 +49,7 @@
 // @connect      indirect-relay-hfo1.takahiro884.workers.dev
 // @connect      punch-relay-hfo1.takahiro884.workers.dev
 // @connect      radio-lending.takahiro884.workers.dev
+// @connect      *
 // @updateURL    https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/hfo1/hfo1-master.user.js
 // @downloadURL  https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/hfo1/hfo1-master.user.js
 // ==/UserScript==
@@ -49,12 +60,13 @@
 // 秘密の値（Rodeo の送信先など）は GitHub に置かず、このPCの設定（設定コード）に入れる。
 (function () {
   'use strict';
-  const LOADER_VER = '1.0.8';
+  const LOADER_VER = '1.1.0';
   const BASE = 'https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/hfo1/';
   const CHECK_MIN = 10;          // 新しい版を確かめる間隔（分）
   const LOCK_STALE = 3 * 60000;  // 動いているタブの合図がこれだけ途絶えたら止まったとみなす
   const BEAT_MS = 10000;
-  const MOD_NAME = { idx: 'IDX（ドック連携）', rodeo: 'Rodeo（進捗の送信）', picking: 'Picking Console', elig: 'FC Eligibility', sup: 'マスターPC の見守り' };
+  const MOD_NAME = { idx: 'IDX（ドック連携）', rodeo: 'Rodeo（進捗の送信）', picking: 'Picking Console', elig: 'FC Eligibility',
+    punch: '打刻レポーター', kiosk: '間接打刻リレー', tot: 'Time Off Task Alert', fr: 'FR Activity Monitor', c4: 'C4 オーダー送信', sup: 'マスターPC の見守り' };
   const g = (k, d) => { try { const v = GM_getValue(k, d); return v === undefined ? d : v; } catch (e) { return d; } };
   const s = (k, v) => { try { GM_setValue(k, v); } catch (e) { /* noop */ } };
   const jget = (k) => { try { return JSON.parse(g(k, '') || 'null'); } catch (e) { return null; } };
@@ -67,7 +79,11 @@
   //   IDX の画面を2つ開いても、見守りが動くのは IDX を動かしている1つだけ（下の「同じ画面を2つ開いたとき」）
   const atHome = () => { try { const p = g('hfo1_home', ''); if (p) return new RegExp(p, 'i').test(location.href); } catch (e) { /* noop */ } return true; };
   const isIdx = /(^|\.)idx\.fe\.aftx\.amazonoperations\.app$|idx-website\.aft\.amazon\.dev$/.test(H);
-  const isHome = () => isIdx && g('hfo1_role', '') === 'pc1' && atHome();
+  const isFclm = /^fclm-portal(-nrt\.nrt\.proxy)?\.amazon\.com$/.test(H);
+  const isCorp = /\.corp\.amazon\.com$/.test(H);
+  const isPunchPage = isCorp && /\/timeClock/i.test(location.pathname);
+  // 見守りを動かす画面：PC1＝IDX の画面、PC2＝打刻（timeClock）の画面
+  const isHome = () => { const r = g('hfo1_role', ''); return atHome() && ((r === 'pc1' && isIdx) || (r === 'pc2' && isPunchPage)); };
   let mod = '', lock = true;
   if (H === 'qifcr.fe.aftx.amazonoperations.app') { mod = 'idx'; lock = false; }   // FCリサーチ（IDX が見えない枠で開く）
   else if (inFrame) return;                                                    // ほかの画面の枠の中では動かさない
@@ -75,6 +91,11 @@
   else if (/^rodeo/.test(H) && /\/ExSD/i.test(location.pathname)) mod = 'rodeo';
   else if (H === 'picking-console.fe.aftx.amazonoperations.app') mod = 'picking';
   else if (H === 'fc-eligibility-website.fe.aftx.amazonoperations.app') mod = 'elig';
+  else if (isPunchPage) mod = 'punch';
+  else if (isCorp) { mod = 'kiosk'; lock = /\/laborTrackingKiosk/i.test(location.pathname); }   // 間接打刻（ログインの途中の画面では本体が自分で判断する）
+  else if (isFclm && /\/reports\/timeOnTask/i.test(location.pathname)) mod = 'tot';
+  else if (isFclm && /\/reports\/functionRollup/i.test(location.pathname)) mod = 'fr';
+  else if (H === 'ui.ap-northeast-1.prod.c4tool.jcfs.amazon.dev') mod = 'c4';
   if (mod === 'idx' && H === 'qifcr.fe.aftx.amazonoperations.app' && !inFrame) return;   // FCリサーチを普通に開いたときは何もしない
 
   // ---------- タブの識別（読み直しても同じ。タブを複製したときは下の確認で別のタブとして扱う） ----------
@@ -92,7 +113,8 @@
       onerror: () => cb(null, 'net'), ontimeout: () => cb(null, 'timeout'),
     });
   }
-  const PARAMS = ['GM_xmlhttpRequest', 'GM_getValue', 'GM_setValue', 'GM_deleteValue', 'GM_listValues', 'GM_addValueChangeListener', 'GM_addStyle', 'GM_setClipboard', 'GM_notification', 'GM_openInTab', 'GM_info', 'unsafeWindow', 'HFO1', 'window', 'exportFunction', 'cloneInto', 'XPCNativeWrapper'];
+  const PARAMS = ['GM_xmlhttpRequest', 'GM_getValue', 'GM_setValue', 'GM_deleteValue', 'GM_listValues', 'GM_addValueChangeListener', 'GM_addStyle', 'GM_setClipboard', 'GM_notification', 'GM_openInTab', 'GM_info', 'unsafeWindow', 'HFO1', 'window', 'exportFunction', 'cloneInto', 'XPCNativeWrapper',
+    'GM_registerMenuCommand', 'GM_getTabs', 'GM_saveTab'];
   const compile = (code) => new Function(...PARAMS, code);   // 書き間違いのある本体はここで弾く（保存しない）
   // 新しい版を確かめる。cb(変わったか)
   let checking = false;
@@ -141,7 +163,9 @@
     // Firefox：本体が自分で入れていたときと同じ道具（exportFunction など）と window を渡す（ページの通信の見張りに使う）
     compile(code)(GM_xmlhttpRequest, st.get, st.set, st.del, st.list, st.on, GM_addStyle, GM_setClipboard, GM_notification, GM_openInTab, info, uw, hfo1For(m),
       window, typeof exportFunction === 'function' ? exportFunction : undefined, typeof cloneInto === 'function' ? cloneInto : undefined,
-      typeof XPCNativeWrapper === 'function' ? XPCNativeWrapper : undefined);
+      typeof XPCNativeWrapper === 'function' ? XPCNativeWrapper : undefined,
+      (n, f) => { try { return GM_registerMenuCommand(n, f); } catch (e) { return null; } },
+      typeof GM_getTabs === 'function' ? GM_getTabs : (cb) => cb({}), typeof GM_saveTab === 'function' ? GM_saveTab : () => {});
   }
   function run(m) {
     const code = g(codeKey(m), '');
@@ -159,7 +183,7 @@
   const fresh = (l) => !!(l && l.at && Date.now() - l.at < LOCK_STALE);
   let running = false, myBeat = 0, forced = false;
   const INST = Math.random().toString(36).slice(2, 10), SINCE = Date.now();   // このページの読み込みごとの印
-  const prio = () => (mod === 'idx' && isHome()) ? 1 : 0;   // ドックマスターの画面が優先
+  const prio = () => isHome() ? 1 : 0;   // 見守りを動かす画面（ドックマスター・打刻）が優先
   function beat() {
     myBeat = Date.now();
     s(lockKey(mod), JSON.stringify({ tab: TAB, at: myBeat, url: location.href, prio: prio(), force: forced ? 1 : 0, inst: INST, since: SINCE, title: document.title || '' }));
@@ -167,7 +191,7 @@
   }
   function canTake(force) {
     const l = jget(lockKey(mod));
-    if (force || !fresh(l)) return true;
+    if (force || !fresh(l) || l.released) return true;   // 前のタブが閉じた・読み直した（手放した）なら引き継ぐ
     if (l.tab === TAB) return true;                  // 読み直し（同じタブ）
     return !l.force && prio() > (l.prio || 0);       // ドックマスターの画面はほかの IDX から引き継ぐ（手で「こちらで動かす」を押したタブからは取らない）
   }
@@ -225,7 +249,7 @@
   let lastInput = Date.now();
   ['pointerdown', 'keydown', 'wheel'].forEach((ev) => window.addEventListener(ev, () => { lastInput = Date.now(); }, true));
   function applyWhenIdle() {
-    const idleMs = isHome() || (mod === 'idx') ? 60000 : 0;   // 人が触る画面は1分さわっていないとき
+    const idleMs = isHome() || mod === 'idx' || mod === 'punch' ? 60000 : 0;   // 人が触る画面（ドックマスター・打刻）は1分さわっていないとき
     const tryIt = () => { if (Date.now() - lastInput >= idleMs) location.reload(); else setTimeout(tryIt, 15000); };
     tryIt();
   }
@@ -285,7 +309,9 @@
     const role = g('hfo1_role', '');
     const css = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.35);display:flex;align-items:center;justify-content:center;font:13px/1.5 "Yu Gothic UI","Meiryo",sans-serif;color:#1f2937';
     d.style.cssText = css;
-    const vers = ['idx', 'rodeo', 'picking', 'elig', 'sup'].map((m) => '<tr><td>' + esc(MOD_NAME[m]) + '</td><td>' + esc(g(verKey(m), '') || '－') + '</td><td>' + esc((lat && lat.ch === channel() && lat.v[m]) || '') + '</td></tr>').join('');
+    const MODS_OF = { pc1: ['idx', 'rodeo', 'picking', 'elig'], pc2: ['punch', 'kiosk', 'tot', 'fr', 'c4'] };
+    const myMods = MODS_OF[role] || MODS_OF.pc1.concat(MODS_OF.pc2);
+    const vers = myMods.concat('sup').map((m) => '<tr><td>' + esc(MOD_NAME[m]) + '</td><td>' + esc(g(verKey(m), '') || '－') + '</td><td>' + esc((lat && lat.ch === channel() && lat.v[m]) || '') + '</td></tr>').join('');
     d.innerHTML = '<div style="background:#fff;border-radius:10px;width:560px;max-height:90vh;overflow:auto;padding:16px 18px;box-shadow:0 10px 30px rgba(0,0,0,.25)">' +
       '<div style="display:flex;align-items:center;margin-bottom:10px"><b style="font-size:15px">HFO1 マスターPC の設定</b><span style="margin-left:auto;color:#64748b;font-size:11px">読み込み用 ' + LOADER_VER + '</span></div>' +
       '<div style="display:grid;grid-template-columns:130px 1fr;gap:8px 10px;align-items:center">' +
@@ -294,7 +320,7 @@
       '<span>Rodeo の送信先</span><span>' + (sec.rodeo && sec.rodeo.token ? '設定済み' : '<b style="color:#dc2626">未設定</b>') + '</span>' +
       '</div>' +
       '<div style="margin-top:12px;display:flex;align-items:center;gap:8px">設定コード<span style="flex:1"></span><select id="h1to" title="前のスクリプトのストレージを貼るときの取り込み先"><option value="">取り込み先</option>' +
-      ['idx', 'rodeo', 'picking', 'elig'].map((m) => '<option value="' + m + '">' + esc(MOD_NAME[m]) + '</option>').join('') + '</select></div>' +
+      myMods.map((m) => '<option value="' + m + '">' + esc(MOD_NAME[m]) + '</option>').join('') + '</select></div>' +
       '<textarea id="h1sec" rows="4" style="width:100%;font:12px monospace" placeholder="{ ... }"></textarea>' +
       '<table style="width:100%;margin-top:10px;border-collapse:collapse;font-size:12px"><tr style="color:#64748b"><td>本体</td><td>このPC</td><td>GitHub</td></tr>' + vers + '</table>' +
       '<div style="display:flex;gap:8px;margin-top:14px"><button id="h1upd" type="button">今すぐ更新</button><span style="flex:1"></span><button id="h1cancel" type="button">閉じる</button><button id="h1save" type="button" style="font-weight:bold">保存</button></div>' +
@@ -321,7 +347,7 @@
         return v;
       };
       let secObj = null; const imp = {};
-      if (o && o.hfo1) { secObj = o.secret || null; Object.assign(imp, o.import || {}); }
+      if (o && o.hfo1) { secObj = o.secret || null; Object.assign(imp, o.import || {}); if (o.urls) Object.keys(o.urls).forEach((m) => { if (MOD_NAME[m] && o.urls[m]) s('hfo1_url_' + m, String(o.urls[m])); }); }
       else if (o && o.ts && o.data && typeof o.data === 'object') {
         const to = $('h1to').value;
         if (!to) { msg('取り込み先を選んでください'); return; }
@@ -342,11 +368,12 @@
   try { (typeof unsafeWindow !== 'undefined' ? unsafeWindow : window).__hfo1OpenSettings = openSettings; } catch (e) { /* noop */ }
   window.__hfo1OpenSettings = openSettings;
 
-  // ドックマスターで、このPCの役割がまだ決まっていないとき：聞く
-  if (isIdx && g('hfo1_role', null) === null && atHome()) {
+  // ドックマスター・打刻の画面で、このPCの役割がまだ決まっていないとき：聞く
+  if ((isIdx || isPunchPage) && g('hfo1_role', null) === null && atHome()) {
+    const R = isIdx ? { id: 'pc1', name: 'マスターPC 1（ドックマスター）', btn: 'はい（マスターPC 1 にする）' } : { id: 'pc2', name: 'マスターPC 2（打刻）', btn: 'はい（マスターPC 2 にする）' };
     const ask = () => {
       if (!document.body) { setTimeout(ask, 300); return; }
-      banner('このPCは <b>マスターPC 1（ドックマスター）</b> ですか？', 'はい（マスターPC 1 にする）', () => { s('hfo1_role', 'pc1'); location.reload(); });
+      banner('このPCは <b>' + R.name + '</b> ですか？', R.btn, () => { s('hfo1_role', R.id); location.reload(); });
       const b = document.getElementById('hfo1-standby');
       const no = document.createElement('button'); no.type = 'button'; no.textContent = 'いいえ';
       no.style.cssText = 'font:inherit;padding:3px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;cursor:pointer';
@@ -362,7 +389,7 @@
   //   見守りが開いて3分以内のときだけ動く（人が自分で開いた AFT-X Menu には触らない）。開いたタブが複数あれば1タブ1画面ずつ受け持つ。
   const MENU = 'menu.fe.aftx.amazonoperations.app';
   const lastOpen = () => jget('hfo1_last_open') || {};
-  if (H === MENU && !inFrame && g('hfo1_role', '') === 'pc1') {
+  if (H === MENU && !inFrame && g('hfo1_role', '')) {
     const SITE = 'HFO1';
     const all = lastOpen();
     const list = Object.keys(all).map((k) => all[k]).filter(Boolean);
@@ -426,7 +453,7 @@
     }
   }
   // 起動した画面がトップページに出たとき：開きたかったページへ進む（Rodeo：/HFO1/ → /HFO1/ExSD）
-  if (!inFrame && H !== MENU && g('hfo1_role', '') === 'pc1') {
+  if (!inFrame && H !== MENU && g('hfo1_role', '')) {
     const all = lastOpen();
     const p = Object.keys(all).map((k) => all[k]).find((x) => {
       if (!x || !x.url || !x.launched || x.fwd2 || Date.now() - x.launched > 2 * 60000) return false;
@@ -442,7 +469,7 @@
   }
 
   if (!mod) return;
-  if (mod === 'idx') begin();   // IDX は通信を見張るため、開いてすぐ動かす
+  if (mod === 'idx' || mod === 'kiosk') begin();   // IDX・間接打刻は画面の仕組みを開いてすぐ差し替えるため、すぐ動かす
   else if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(begin, 0));
   else begin();
 })();
