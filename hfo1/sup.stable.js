@@ -47,7 +47,7 @@
     try { if (handles[x.m] && !handles[x.m].closed) handles[x.m].close(); } catch (e) { /* noop */ }
     handles[x.m] = GM_openInTab(url, { active: !!active, insert: true, setParent: true });
     opened[x.m] = Date.now();
-    { const lo = jget('hfo1_last_open') || {}; lo[x.m] = { m: x.m, url, at: Date.now(), code: x.code || '' };   // code：AFT-X Menu のツールコード jset('hfo1_last_open', lo); }   // AFT-X Menu で倉庫を聞かれたとき、読み込み用スクリプトが HFO1 を選んでこの画面へ進む
+    { const lo = jget('hfo1_last_open') || {}; lo[x.m] = { m: x.m, url, at: Date.now(), code: x.code || '' }; jset('hfo1_last_open', lo); }   // code：AFT-X Menu のツールコード   // AFT-X Menu で倉庫を聞かれたとき、読み込み用スクリプトが HFO1 を選んでこの画面へ進む
     GM_setValue('hfo1_opened_' + x.m, Date.now());
     if (!active) jset('hfo1_tries_' + x.m, tries(x.m).concat(Date.now()));
     else jset('hfo1_tries_' + x.m, []);
