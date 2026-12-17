@@ -32,7 +32,10 @@
   const jget = (k) => { try { return JSON.parse(GM_getValue(k, '') || 'null'); } catch (e) { return null; } };
   const jset = (k, v) => { try { GM_setValue(k, JSON.stringify(v)); } catch (e) { /* noop */ } };
   const lockOf = (m) => jget('hfo1_lock_' + m);
-  const alive = (l) => !!(l && l.at && !l.released && Date.now() - l.at < STALE);
+  // 1.0.4：画面の読み直し中（前のページが手放してから次のページが動き出すまで）は止まったとみなさない。
+  //        Rodeo は送信前に自分で読み直すので、その数十秒の間に見守りが確かめると、もう1つ開いてしまっていた
+  const RELOAD_GRACE = 2 * 60000;
+  const alive = (l) => !!(l && l.at && Date.now() - l.at < (l.released ? RELOAD_GRACE : STALE));
   const urlOf = (x) => GM_getValue('hfo1_url_' + x.m, '') || (x.known ? x.url : '');
   const autoOn = (x) => GM_getValue('hfo1_auto_' + x.m, true) !== false;
   const handles = {};   // このページで開いたタブ（閉じるのに使う。ページを読み直すと消える）
