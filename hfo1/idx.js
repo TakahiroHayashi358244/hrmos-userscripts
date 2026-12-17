@@ -1,4 +1,4 @@
-// HFO1 マスターPC 本体：IDX End Date超過アラート・ドック連携（元の版 1.61.2）
+// HFO1 マスターPC 本体：IDX End Date超過アラート・ドック連携（元の版 1.61.3）
 // 読み込み用スクリプト（hfo1-master.user.js）が GitHub から読んで動かす。Tampermonkey に直接入れない。
 
 (function () {
@@ -860,6 +860,10 @@
   // 開いた一覧から、指定の番号の行を探す
   function findDoorOption(doc, target) {
     const reg = schedRegion(doc);
+    // 1.61.3：一覧の行（role="option"）を先に探す（画面のほかの場所の同じ番号を押さないように）
+    for (const e of deepAll(doc, '[role="option"]')) {
+      if (isShown(e) && (txtOf(e) === target || txtOf(e).split(/\s+/)[0] === target)) return e;
+    }
     for (const e of deepAll(doc, '[role="option"],li,button,div,span,td,p')) {
       const t = txtOf(e);
       if (t !== target) continue;
@@ -1021,7 +1025,7 @@
     let phase = 'open';        // open → verify
     let orig = '', alertMsg = '', beforeLines = null;
     let setCount = 0, saveWait = 0, saveAt = 0, reloaded = false;
-    let comboOpen = false, comboAt = 0, comboTries = 0, optsSaved = false;
+    let comboOpen = false, comboAt = 0, comboTries = 0, optsSaved = false; let optPicks = 0;   // 1.61.3
     let comboScrolls = 0; let seenOpts = [];
 
     // いまの候補が使えないとき、同じフロアの次の候補へ移る
@@ -1035,7 +1039,7 @@
       ci++; target = cands[ci];
       phase = 'open';
       setCount = 0; saveWait = 0; saveAt = 0; reloaded = false; alertMsg = '';
-      comboOpen = false; comboAt = 0; comboTries = 0; comboScrolls = 0; seenOpts = [];
+      comboOpen = false; comboAt = 0; comboTries = 0; comboScrolls = 0; seenOpts = []; optPicks = 0;
       revState = `${cmd.id}: ${cands[ci - 1]} が使えないため ${target} を試します…`;
       scheduleCheck();
       try { frame.src = url; } catch (e) { /* 無視 */ }
@@ -1135,7 +1139,9 @@
         revState = `${cmd.id}: 選択欄を開いています…`;
         scheduleCheck();
         try { ctrl.el.scrollIntoView({ block: 'center', inline: 'center' }); } catch (e) { /* 無視 */ }
-        clickEl(shadowClickable(ctrl.el) || ctrl.el);
+        const cEl = shadowClickable(ctrl.el) || ctrl.el;
+        if (comboTries === 1) clickEl(cEl);   // 前の画面（クリックで開く）にも対応
+        if (!comboExpanded(ctrl.el)) openCombo(ctrl.el, comboTries);
         comboOpen = true; comboAt = Date.now();
         setTimeout(tick, 900);
         return;
@@ -1145,7 +1151,18 @@
       if (opt) {
         revState = `${cmd.id}: ${orig} → ${target} を選んでいます…`;
         scheduleCheck();
-        clickEl(shadowClickable(opt) || opt);
+        const oEl = shadowClickable(opt) || opt;
+        if (++optPicks <= 1) mouseTo(oEl);
+        else {
+          // マウスで選べなかったとき：↓キーで目的の行まで送って Enter
+          let k = 0;
+          keyTo(ctrl.el, 'ArrowDown', 'ArrowDown', 40);
+          if (activeOptText(doc, ctrl.el)) {   // 選ばれかけている行が読めるときだけ（読めないまま送ると違う行で Enter してしまう）
+            while (k++ < 120 && activeOptText(doc, ctrl.el) !== target) keyTo(ctrl.el, 'ArrowDown', 'ArrowDown', 40);
+            if (activeOptText(doc, ctrl.el) === target) keyTo(ctrl.el, 'Enter', 'Enter', 13);
+          }
+        }
+        if (optPicks > 3) { finish(false, `${target} を選べませんでした（一覧は開けました）`); return; }
         comboOpen = false;
         setTimeout(tick, 1200);
         return;
@@ -1196,6 +1213,7 @@
         if (!frame.classList.contains('show')) frame.classList.add('show');   // 描画されないことがあるため表示する
         try { ctrl.el.scrollIntoView({ block: 'center', inline: 'center' }); } catch (e) { /* 無視 */ }
         clickEl(shadowClickable(ctrl.el) || ctrl.el);
+        if (!comboExpanded(ctrl.el)) openCombo(ctrl.el, 1);
         opened = true; openAt = Date.now();
         setTimeout(tick, 1200);
         return;
@@ -2759,6 +2777,39 @@
       }
       return true;
     } catch (e) { return false; }
+  }
+
+  // 1.61.3：DockMaster の選択欄（role="combobox"）は click() では開かなくなった（2026-12-17）。
+  //   ↓キーで開き、一覧の行はマウスのボタン操作（押す・離す）で選ぶ。それでも選べなければ↓キーで目的の行まで送って Enter。
+  //   Firefox では view を付けたイベントが作れないため、view は付けない
+  function keyTo(el, key, code, kc, extra) {
+    const o = Object.assign({ key, code, keyCode: kc, which: kc, bubbles: true, cancelable: true }, extra || {});
+    try { el.dispatchEvent(new KeyboardEvent('keydown', o)); el.dispatchEvent(new KeyboardEvent('keyup', o)); } catch (e) { /* 無視 */ }
+  }
+  function mouseTo(el) {
+    try {
+      const r = el.getBoundingClientRect();
+      const base = { bubbles: true, cancelable: true, button: 0, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+      for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+        let ev;
+        try { ev = type.startsWith('pointer') ? new PointerEvent(type, Object.assign({ pointerId: 1, pointerType: 'mouse', isPrimary: true }, base)) : new MouseEvent(type, base); }
+        catch (e) { ev = new MouseEvent(type.replace('pointer', 'mouse'), base); }
+        el.dispatchEvent(ev);
+      }
+    } catch (e) { /* 無視 */ }
+  }
+  const comboExpanded = (el) => String(el.getAttribute && el.getAttribute('aria-expanded')) === 'true';
+  function openCombo(el, n) {
+    try { el.focus(); } catch (e) { /* 無視 */ }
+    if (n % 2 === 1) keyTo(el, 'ArrowDown', 'ArrowDown', 40);   // 1回目・3回目：↓キー
+    else mouseTo(el);                                           // 2回目・4回目：マウスのボタン操作
+  }
+  // 一覧で今選ばれかけている行の文字（aria-activedescendant か、aria-selected の行）
+  function activeOptText(doc, el) {
+    const id = el.getAttribute('aria-activedescendant');
+    let a = id ? doc.getElementById(id) : null;
+    if (!a) a = deepAll(doc, '[role="option"][aria-selected="true"],[role="option"][data-highlighted],[role="option"].highlighted').find((e) => isShown(e));
+    return a ? txtOf(a) : '';
   }
 
   // ステータス値の近くにある「前後送り」を探す。
