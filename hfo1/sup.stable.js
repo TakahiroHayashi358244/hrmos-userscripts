@@ -5,6 +5,17 @@
 (function () {
   'use strict';
   if (document.getElementById('hfo1-sup')) return;
+  // 1.2.1：読み込み用スクリプト 1.2.0 以前の不具合への遠隔の手当て（読み込み用の入れ直しを待たずに直す）
+  //   ・ドックマスターとして扱う画面を Day Schedule だけにする（読み込み用が読む設定 hfo1_home）
+  //   ・Day Schedule ではない IDX の画面で見守りが動いていたら（＝この画面がドックマスターから IDX の仕事を取っていたら）、譲る
+  if (GM_getValue('hfo1_role', '') === 'pc1') {
+    if (!GM_getValue('hfo1_home', '')) GM_setValue('hfo1_home', 'day-schedule|dockmaster');
+    if (!/day-schedule|dockmaster/i.test(location.href)) {
+      // 少しで切れる「譲った印」を書く：この画面の読み込み用スクリプトは止まって待ち、Day Schedule の画面が引き継ぐ
+      GM_setValue('hfo1_lock_idx', JSON.stringify({ tab: 'hfo1-yield', at: Date.now() - 3 * 60000 + 20000, prio: 2, force: 1 }));
+      return;
+    }
+  }
   const STALE = (HFO1 && HFO1.staleMs) || 3 * 60000;
   // 1.1.0：PC2（打刻の画面）にも対応。見守る画面はPCの役割で決める
   const ROLE = GM_getValue('hfo1_role', '') === 'pc2' ? 'pc2' : 'pc1';
