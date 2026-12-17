@@ -116,27 +116,13 @@
   document.head.appendChild(st);
   let min = GM_getValue('hfo1_sup_min', ROLE === 'pc2');   // PC2 は打刻の画面なので、最初はたたんでおく
 
-  function tabRows() {
-    const rows = [], bad = [];
-    rows.push('<div class="r"><i class="ok"></i><b>' + esc(HOME_NAME) + '</b><span class="mu"></span></div>');
-    MODS.forEach((x) => {
-      const l = lockOf(x.m), ok = alive(l), url = urlOf(x), tr = tries(x.m).length;
-      const op = GM_getValue('hfo1_opened_' + x.m, 0) || 0;
-      let cls = '', tx = '', btn = '';
-      if (ok) { cls = 'ok'; tx = '動いています'; btn = '<button data-a="reload" data-m="' + x.m + '">読み直し</button>'; }
-      else if (!url) { cls = ''; tx = '未登録'; btn = '<button data-a="open" data-m="' + x.m + '">開く</button>'; }
-      else if (tr >= TRY_MAX) { cls = 'ng'; tx = '開いても動きません'; btn = '<button data-a="open" data-m="' + x.m + '">開く</button>'; bad.push(x.n); }
-      else if (!autoOn(x)) { cls = 'wn'; tx = '止めています'; btn = '<button data-a="auto" data-m="' + x.m + '">自動で開く</button>'; }
-      else if (Date.now() - op < OPEN_WAIT) { cls = 'wn'; tx = '開いています…'; }
-      else { cls = 'wn'; tx = '確認中…'; }
-      if (!ok && cls === 'wn' && autoOn(x) && tx === '確認中…') bad.push(x.n);
-      rows.push('<div class="r"><i class="' + cls + '"></i><b>' + esc(x.n) + '</b><span class="' + (cls === 'ok' ? 'mu' : cls) + '">' + esc(tx) + '</span>' + btn + '</div>');
-    });
-    return { html: rows.join(''), bad: bad.length };
-  }
-  function sysRows() {
-    const c = jget('rodeo:rss_sys_cache'), G = {};
-    let bad = 0;
+  // 1.2.0：「このPCの画面」と「マスタPC（このPC）」を1つにまとめた。1行に、タブの状態とデータが届いた時刻を並べる
+  //   丸の色：タブが止まっている・データが遅れている、のどちらかがあれば黄・赤
+  const HOME_SYS = ROLE === 'pc2' ? '' : 'dock/idxMaster/at';
+  const SYS_OF = { rodeo: 'rodeoOrder/at', picking: 'pickLiveN/at', elig: 'pickElig/at', kiosk: 'ind', fr: 'fclm', c4: 'orderData/at' };
+  const MY_G = ROLE === 'pc2' ? 2 : 1;
+  function sysState() {   // 接続状況（Rodeo が1分ごとに読んでいる）を項目ごとに {s, tx}
+    const c = jget('rodeo:rss_sys_cache'), st = {};
     const now = Date.now(), v0 = (c && c.v) || {};
     const old = !c || now - c.at > 5 * 60000;
     SYS_LIST.forEach((x) => {
@@ -149,22 +135,60 @@
           else { const m = Math.max(0, Math.round((now - v) / 60000)); s = m <= x.lim ? 'ok' : x.opt ? 'wn' : m <= x.lim * 3 ? 'wn' : 'ng'; tx = hm(v) + '（' + (m < 1 ? '今' : m + '分前') + '）' + (s === 'ok' ? '' : '・止まっています'); }
         }
       }
-      if (s === 'ng' || (s === 'wn' && !x.opt)) bad++;
-      (G[x.g] = G[x.g] || []).push('<div class="r"><i class="' + s + '"></i><b>' + esc(x.n) + '</b><span class="' + (s === 'ok' ? 'mu' : s) + '">' + esc(tx) + '</span></div>');
+      st[x.k] = { s, tx, bad: s === 'ng' || (s === 'wn' && !x.opt) };
     });
-    return { G, bad, at: c && c.at, old, start: c && c.st, none: !c };   // none：このPCでは接続状況を読んでいない（Rodeo が無いPC2）
+    return { st, at: c && c.at, old, start: c && c.st, none: !c };
+  }
+  const worse = (a, b) => { const r = { '': 0, ok: 1, wn: 2, ng: 3 }; return (r[a] || 0) >= (r[b] || 0) ? a : b; };
+  const row = (cls, name, txCls, tx, btn) => '<div class="r"><i class="' + cls + '"></i><b>' + esc(name) + '</b><span class="' + txCls + '">' + esc(tx) + '</span>' + (btn || '') + '</div>';
+  function myRows(y) {
+    const rows = []; let bad = 0;
+    const d = (k) => (k && !y.old && y.st[k]) || null;
+    // この画面（IDX・打刻）
+    const hd = d(HOME_SYS);
+    if (hd && hd.bad) bad++;
+    rows.push(row(hd ? hd.s : 'ok', HOME_NAME, hd && hd.s !== 'ok' ? hd.s : 'mu', hd ? hd.tx : '動いています'));
+    MODS.forEach((x) => {
+      const l = lockOf(x.m), ok = alive(l), url = urlOf(x), tr = tries(x.m).length;
+      const op = GM_getValue('hfo1_opened_' + x.m, 0) || 0;
+      const dd = d(SYS_OF[x.m]);
+      if (ok) {   // タブは動いている：データの時刻を出す
+        const cls = dd ? worse('ok', dd.s || 'ok') : 'ok';
+        if (dd && dd.bad) bad++;
+        rows.push(row(cls, x.n, cls === 'ok' ? 'mu' : cls, dd ? dd.tx : '動いています', '<button data-a="reload" data-m="' + x.m + '">読み直し</button>'));
+        return;
+      }
+      let cls = '', tx = '', btn = '';
+      if (!url) { tx = '未登録'; btn = '<button data-a="open" data-m="' + x.m + '">開く</button>'; }
+      else if (tr >= TRY_MAX) { cls = 'ng'; tx = '開いても動きません'; btn = '<button data-a="open" data-m="' + x.m + '">開く</button>'; bad++; }
+      else if (!autoOn(x)) { cls = 'wn'; tx = '止めています'; btn = '<button data-a="auto" data-m="' + x.m + '">自動で開く</button>'; }
+      else if (Date.now() - op < OPEN_WAIT) { cls = 'wn'; tx = '開いています…'; }
+      else { cls = 'wn'; tx = '確認中…'; bad++; }
+      rows.push(row(cls, x.n, cls || 'mu', tx, btn));
+    });
+    return { html: rows.join(''), bad };
+  }
+  function otherRows(y, g) {   // もう1台のPC（接続状況だけ）
+    let bad = 0;
+    const html = SYS_LIST.filter((x) => x.g === g).map((x) => {
+      const z = y.st[x.k] || { s: '', tx: '－' };
+      if (!y.old && z.bad) bad++;
+      return row(z.s, x.n, z.s === 'ok' ? 'mu' : z.s, z.tx);
+    }).join('');
+    return { html, bad };
   }
   function draw() {
-    const t = tabRows(), y = sysRows();
-    const bad = t.bad + (y.old ? 0 : y.bad);
+    const y = sysState(), t = myRows(y);
+    const og = MY_G === 1 ? 2 : 1, o = y.none ? null : otherRows(y, og);
+    const bad = t.bad + (o ? o.bad : 0);
     const dot = bad ? 'ng' : 'ok';
     let html = '<div class="hd"><i class="' + dot + '"></i>' + TITLE +
       (bad ? '<span class="ng">止まっている所 ' + bad + '</span>' : '') +
       '<small>' + (y.at && !y.old ? hm(y.at) + ' 時点' : '') + '　' + (min ? '＋ 開く' : '－ たたむ') + '</small>' +
       (y.start ? '<span class="rt">Rodeo 起動 <b>' + hm(y.start) + '</b>（' + dur(Date.now() - y.start) + '）</span>' : '') + '</div>';
     if (!min) {
-      html += '<div class="gs"><div class="grp"><div class="gt">このPCの画面</div>' + t.html + '</div>' +
-        (y.none ? [] : [1, 2]).map((g) => '<div class="grp"><div class="gt">' + esc(SYS_G[g]) + '</div>' + (y.G[g] || []).join('') + '</div>').join('') + '</div>' +
+      html += '<div class="gs"><div class="grp"><div class="gt">' + esc(SYS_G[MY_G]) + '（このPC）</div>' + t.html + '</div>' +
+        (o ? '<div class="grp"><div class="gt">' + esc(SYS_G[og]) + '</div>' + o.html + '</div>' : '') + '</div>' +
         '<div style="display:flex;gap:6px;margin-top:5px;justify-content:flex-end"><button data-a="set">設定</button></div>';
     }
     if (box.__h !== html) { box.innerHTML = html; box.__h = html; }
