@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HFO1 マスターPC（読み込み用）
 // @namespace    gworker.hfo1.master
-// @version      1.1.0
+// @version      1.2.0
 // @description  マスターPCのスクリプトを GitHub から読み込んで動かす。PC1：ドックマスター（IDX）から Rodeo・Picking Console・FC Eligibility を、PC2：打刻（timeClock）から間接打刻・ToT・Function Rollup・C4 を裏で開いて見守る。同じ画面を2つ開いても片方だけが動く
 // @match        https://idx.fe.aftx.amazonoperations.app/*
 // @match        https://*.idx-website.aft.amazon.dev/*
@@ -60,7 +60,7 @@
 // 秘密の値（Rodeo の送信先など）は GitHub に置かず、このPCの設定（設定コード）に入れる。
 (function () {
   'use strict';
-  const LOADER_VER = '1.1.0';
+  const LOADER_VER = '1.2.0';
   const BASE = 'https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/hfo1/';
   const CHECK_MIN = 10;          // 新しい版を確かめる間隔（分）
   const LOCK_STALE = 3 * 60000;  // 動いているタブの合図がこれだけ途絶えたら止まったとみなす
@@ -200,9 +200,14 @@
   function begin() {
     if (!lock) { if (!run(mod)) firstLoad(); return; }
     let take = false; try { take = sessionStorage.getItem('hfo1_take_' + mod) === '1'; sessionStorage.removeItem('hfo1_take_' + mod); } catch (e) { take = false; }
+    let yielded = false; try { yielded = sessionStorage.getItem('hfo1_yield_' + mod) === '1'; } catch (e) { yielded = false; }
     const l = jget(lockKey(mod));
-    if (take) forced = true;
+    // 1.2.0：あとから開いた画面を使う（前のタブは譲って閉じる）。「こちらで動かす」を押さなくても入れ替わる
+    //        ただし、譲ったタブ（下の yieldTab）が読み直したときは取り返さない（取り合いにならないように）
+    if (!take && !yielded && l && fresh(l) && l.tab !== TAB && !l.released && prio() >= (l.prio || 0)) take = true;
+    if (take) { forced = true; try { sessionStorage.removeItem('hfo1_yield_' + mod); } catch (e) { /* noop */ } }
     if (!canTake(take)) { standby(); return; }
+    try { sessionStorage.removeItem('hfo1_yield_' + mod); } catch (e) { /* noop */ }
     beat(); running = true;
     window.addEventListener('pagehide', () => {
       const c = jget(lockKey(mod));
@@ -210,15 +215,23 @@
     });
     setInterval(() => {
       const c = jget(lockKey(mod));
-      if (c && c.tab !== TAB && fresh(c) && !c.released && c.at > myBeat - 1000 && (c.force || (c.prio || 0) >= prio())) { location.reload(); return; }   // 引き継がれた
+      if (c && c.tab !== TAB && fresh(c) && !c.released && c.at > myBeat - 1000 && (c.force || (c.prio || 0) >= prio())) { yieldTab(); return; }   // 新しく開いた画面に引き継がれた
       // タブを複製すると同じ名前のタブが2つになる：あとから開いた方が別の名前になって譲る
       if (c && c.tab === TAB && c.inst && c.inst !== INST && c.at > myBeat - 1000 && (c.since || 0) < SINCE) { newTab(); location.reload(); return; }
       beat();
     }, BEAT_MS);
     // 同時に開いたときの取り合い：少し後で読み直し、ほかのタブの名前になっていたら譲る
-    setTimeout(() => { const c = jget(lockKey(mod)); if (c && c.tab !== TAB && fresh(c) && !c.released && (c.prio || 0) >= prio()) location.reload(); }, 2500 + Math.random() * 1500);
+    setTimeout(() => { const c = jget(lockKey(mod)); if (c && c.tab !== TAB && fresh(c) && !c.released && (c.prio || 0) >= prio()) yieldTab(); }, 2500 + Math.random() * 1500);
     if (!run(mod)) firstLoad();
     if (isHome()) startSup();
+  }
+  // 譲る：裏の画面（Rodeo など）は閉じる。人が使う画面（ドックマスター・打刻）は閉じずに止めて待つ
+  let yielding = false;
+  function yieldTab() {
+    if (yielding) return; yielding = true; running = false;
+    try { sessionStorage.setItem('hfo1_yield_' + mod, '1'); } catch (e) { /* noop */ }
+    if (!isHome()) { try { window.close(); } catch (e) { /* noop */ } }
+    setTimeout(() => location.reload(), 1500);   // 閉じられなかったとき：読み直して待つ（取り返さない）
   }
   // 本体がまだこのPCに無い（初めて）：取りに行き、取れたら読み直す
   function firstLoad() {
@@ -234,7 +247,7 @@
       const l = jget(lockKey(mod)) || {};
       banner('<b>' + esc(MOD_NAME[mod]) + '</b> はほかのタブで動いています（このタブでは止めています）', 'こちらで動かす', () => {
         s(lockKey(mod), JSON.stringify({ tab: TAB, at: Date.now(), url: location.href, prio: prio(), force: 1 }));
-        try { sessionStorage.setItem('hfo1_take_' + mod, '1'); } catch (e) { /* noop */ }
+        try { sessionStorage.setItem('hfo1_take_' + mod, '1'); sessionStorage.removeItem('hfo1_yield_' + mod); } catch (e) { /* noop */ }
         location.reload();
       }, l.title || '');
     };
