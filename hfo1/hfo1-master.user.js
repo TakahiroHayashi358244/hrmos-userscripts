@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HFO1 マスターPC（読み込み用）
 // @namespace    gworker.hfo1.master
-// @version      1.2.0
+// @version      1.2.1
 // @description  マスターPCのスクリプトを GitHub から読み込んで動かす。PC1：ドックマスター（IDX）から Rodeo・Picking Console・FC Eligibility を、PC2：打刻（timeClock）から間接打刻・ToT・Function Rollup・C4 を裏で開いて見守る。同じ画面を2つ開いても片方だけが動く
 // @match        https://idx.fe.aftx.amazonoperations.app/*
 // @match        https://*.idx-website.aft.amazon.dev/*
@@ -60,7 +60,7 @@
 // 秘密の値（Rodeo の送信先など）は GitHub に置かず、このPCの設定（設定コード）に入れる。
 (function () {
   'use strict';
-  const LOADER_VER = '1.2.0';
+  const LOADER_VER = '1.2.1';
   const BASE = 'https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/hfo1/';
   const CHECK_MIN = 10;          // 新しい版を確かめる間隔（分）
   const LOCK_STALE = 3 * 60000;  // 動いているタブの合図がこれだけ途絶えたら止まったとみなす
@@ -77,7 +77,10 @@
   // ---------- この画面で動かす本体 ----------
   // ドックマスター＝IDX の画面ならどこでも（AFT-X Menu から起動すると、別の URL で開いてから Day Schedule に移るため、URL では決めない）
   //   IDX の画面を2つ開いても、見守りが動くのは IDX を動かしている1つだけ（下の「同じ画面を2つ開いたとき」）
-  const atHome = () => { try { const p = g('hfo1_home', ''); if (p) return new RegExp(p, 'i').test(location.href); } catch (e) { /* noop */ } return true; };
+  // 1.2.1：PC1 の見守りは Day Schedule（ドックマスター）の画面だけ。ほかの IDX の画面（詳細・レポートなど）を開いても、ドックマスターから IDX の仕事を取らない
+  //        （1.2.0 で「あとから開いた画面を使う」にしたため、ほかの IDX の画面を開くとドックマスターが止まり、ドック反映が進まなくなっていた）
+  //        URL は開いたあとに変わることがある（AFT-X Menu から起動したとき）ので、その都度確かめる
+  const atHome = () => { try { const p = g('hfo1_home', ''); if (p) return new RegExp(p, 'i').test(location.href); } catch (e) { /* noop */ } return /day-schedule|dockmaster/i.test(location.href) || !isIdx; };
   const isIdx = /(^|\.)idx\.fe\.aftx\.amazonoperations\.app$|idx-website\.aft\.amazon\.dev$/.test(H);
   const isFclm = /^fclm-portal(-nrt\.nrt\.proxy)?\.amazon\.com$/.test(H);
   const isCorp = /\.corp\.amazon\.com$/.test(H);
@@ -183,7 +186,7 @@
   const fresh = (l) => !!(l && l.at && Date.now() - l.at < LOCK_STALE);
   let running = false, myBeat = 0, forced = false;
   const INST = Math.random().toString(36).slice(2, 10), SINCE = Date.now();   // このページの読み込みごとの印
-  const prio = () => isHome() ? 1 : 0;   // 見守りを動かす画面（ドックマスター・打刻）が優先
+  const prio = () => isHome() ? 2 : 1;   // 見守りを動かす画面（ドックマスター・打刻）が優先。ほかの画面からは取られない
   function beat() {
     myBeat = Date.now();
     s(lockKey(mod), JSON.stringify({ tab: TAB, at: myBeat, url: location.href, prio: prio(), force: forced ? 1 : 0, inst: INST, since: SINCE, title: document.title || '' }));
@@ -219,6 +222,7 @@
       // タブを複製すると同じ名前のタブが2つになる：あとから開いた方が別の名前になって譲る
       if (c && c.tab === TAB && c.inst && c.inst !== INST && c.at > myBeat - 1000 && (c.since || 0) < SINCE) { newTab(); location.reload(); return; }
       beat();
+      if (!supStarted && isHome()) startSup();   // 開いたあとで Day Schedule に移ったとき
     }, BEAT_MS);
     // 同時に開いたときの取り合い：少し後で読み直し、ほかのタブの名前になっていたら譲る
     setTimeout(() => { const c = jget(lockKey(mod)); if (c && c.tab !== TAB && fresh(c) && !c.released && (c.prio || 0) >= prio()) yieldTab(); }, 2500 + Math.random() * 1500);
@@ -255,7 +259,16 @@
     wait();
     const waitBeat = () => s('hfo1_wait_' + mod, JSON.stringify({ tab: TAB, at: Date.now() }));   // 待っているタブがあることを見守りに知らせる（見守りは新しく開かない）
     waitBeat();
-    const iv = setInterval(() => { if (canTake(false)) { clearInterval(iv); location.reload(); return; } waitBeat(); }, 15000);
+    let yielded = false; try { yielded = sessionStorage.getItem('hfo1_yield_' + mod) === '1'; } catch (e) { yielded = false; }
+    const iv = setInterval(() => {
+      if (canTake(false)) { clearInterval(iv); location.reload(); return; }
+      // あとから開いたタブ（譲ったタブではない）が、開いたあとで同じ優先度になったとき（Day Schedule に移ったなど）は引き継ぐ
+      const c = jget(lockKey(mod));
+      if (!yielded && c && c.tab !== TAB && prio() >= (c.prio || 0) && SINCE > (c.since || 0)) {
+        clearInterval(iv); try { sessionStorage.setItem('hfo1_take_' + mod, '1'); } catch (e) { /* noop */ } location.reload(); return;
+      }
+      waitBeat();
+    }, 15000);
   }
 
   // ---------- 新しい版の確認と入れ替え ----------
@@ -286,9 +299,12 @@
   }
 
   // ---------- 見守り（ドックマスターの画面だけ） ----------
+  let supStarted = false;
   function startSup() {
+    if (supStarted) return;
     const code = g(codeKey('sup'), '');
     if (!code) { checkUpdate(['sup'], (ch) => { if (ch) startSup(); }); return; }
+    supStarted = true;
     const go = () => { try { runCode('sup', code); } catch (e) { console.error('[HFO1] 見守りが動きませんでした', e); } };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
   }

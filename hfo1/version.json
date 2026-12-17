@@ -1,5 +1,5 @@
 {
-  "loader": "1.2.0",
+  "loader": "1.2.1",
   "stable": {
     "idx": "1.61.2",
     "rodeo": "sheetsync-50.1",
