@@ -1,0 +1,164 @@
+// HFO1 マスターPC 本体：見守り（ドックマスターの画面だけで動く）
+// 読み込み用スクリプト（hfo1-master.user.js）が GitHub から読んで動かす。Tampermonkey に直接入れない。
+// ・Rodeo・Picking Console・FC Eligibility を裏のタブで開き、止まったら開き直す（同じ画面が2つになっても、読み込み用スクリプトが片方だけ動かす）
+// ・各画面の動き（このPCの中の合図）と、データ収集の接続状況（Rodeo が1分ごとに読んでいる全PCの状況）を、左下の枠に出す
+(function () {
+  'use strict';
+  if (document.getElementById('hfo1-sup')) return;
+  const STALE = (HFO1 && HFO1.staleMs) || 3 * 60000;
+  const MODS = [
+    { m: 'rodeo', n: 'Rodeo', url: 'https://rodeo.fe.aftx.amazonoperations.app/HFO1/ExSD', known: true, data: 'rodeoOrder/at', dataMin: 20 },
+    { m: 'picking', n: 'Picking Console', url: 'https://picking-console.fe.aftx.amazonoperations.app/', data: 'pickLiveN/at', dataMin: 15 },
+    { m: 'elig', n: 'FC Eligibility', url: 'https://fc-eligibility-website.fe.aftx.amazonoperations.app/' },
+  ];
+  const SYS_LIST = [
+    { g: 1, k: 'dock/idxMaster/at', n: 'IDX マスタPC（ドック）', lim: 3 },
+    { g: 1, k: 'rodeoOrder/at', n: 'Rodeo', lim: 10 },
+    { g: 1, k: 'pickLiveN/at', n: 'Picking Console Sync', lim: 5 },
+    { g: 1, k: 'pickElig/at', n: 'FC Eligibility', lim: 360 },
+    { g: 2, k: 'orderData/at', n: 'C4（オーダー・予備）', lim: 10, opt: true },
+    { g: 2, k: 'fclm', n: 'FCLM（作業変化モニター）', lim: 30 },
+    { g: 2, k: 'punch', n: '打刻監視（打刻PC）', custom: true },
+    { g: 2, k: 'ind', n: '間接打刻（マスタPC）', custom: true },
+  ];
+  const SYS_G = { 1: 'マスタPC 1', 2: 'マスタPC 2' };
+  const OPEN_WAIT = 4 * 60000;     // 開いてから動き出すまで待つ時間
+  const TRY_MAX = 3, TRY_WIN = 30 * 60000;   // 30分に3回開いても動かなければ、自動で開くのをやめる（ログイン切れなど）
+  const pad = (n) => String(n).padStart(2, '0');
+  const hm = (t) => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+  const ago = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? '今' : m < 60 ? m + '分前' : Math.floor(m / 60) + '時間' + (m % 60) + '分前'; };
+  const dur = (ms) => { const m = Math.max(0, Math.floor(ms / 60000)), h = Math.floor(m / 60); return h ? h + '時間' + (m % 60) + '分' : m + '分'; };
+  const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const jget = (k) => { try { return JSON.parse(GM_getValue(k, '') || 'null'); } catch (e) { return null; } };
+  const jset = (k, v) => { try { GM_setValue(k, JSON.stringify(v)); } catch (e) { /* noop */ } };
+  const lockOf = (m) => jget('hfo1_lock_' + m);
+  const alive = (l) => !!(l && l.at && !l.released && Date.now() - l.at < STALE);
+  const urlOf = (x) => GM_getValue('hfo1_url_' + x.m, '') || (x.known ? x.url : '');
+  const autoOn = (x) => GM_getValue('hfo1_auto_' + x.m, true) !== false;
+  const handles = {};   // このページで開いたタブ（閉じるのに使う。ページを読み直すと消える）
+  const tries = (m) => (jget('hfo1_tries_' + m) || []).filter((t) => Date.now() - t < TRY_WIN);
+  const opened = {};
+
+  function openTab(x, active) {
+    const url = urlOf(x) || x.url;
+    try { if (handles[x.m] && !handles[x.m].closed) handles[x.m].close(); } catch (e) { /* noop */ }
+    handles[x.m] = GM_openInTab(url, { active: !!active, insert: true, setParent: true });
+    opened[x.m] = Date.now();
+    GM_setValue('hfo1_opened_' + x.m, Date.now());
+    if (!active) jset('hfo1_tries_' + x.m, tries(x.m).concat(Date.now()));
+    else jset('hfo1_tries_' + x.m, []);
+  }
+  const cmd = (act, m) => jset('hfo1_cmd', { act, mod: m, at: Date.now() });
+
+  // ---------- 止まった画面を開き直す ----------
+  const dataReload = {};
+  function tick() {
+    const sys = jget('rodeo:rss_sys_cache');
+    MODS.forEach((x) => {
+      const l = lockOf(x.m);
+      if (alive(l)) {
+        jset('hfo1_tries_' + x.m, []);
+        // 動いているのにデータが届いていない：読み直す（20分に1回まで）
+        const v = sys && sys.v && sys.v[x.data];
+        if (x.data && sys && Date.now() - sys.at < 5 * 60000 && typeof v === 'number' && Date.now() - v > x.dataMin * 60000 &&
+            Date.now() - (dataReload[x.m] || 0) > 20 * 60000 && Date.now() - (GM_getValue('hfo1_opened_' + x.m, 0) || 0) > OPEN_WAIT) {
+          dataReload[x.m] = Date.now(); cmd('reload', x.m);
+        }
+        return;
+      }
+      if (!autoOn(x) || !urlOf(x)) return;
+      const w = jget('hfo1_wait_' + x.m);
+      if (w && Date.now() - w.at < 40000) return;   // 待っているタブがあれば、そのタブが引き継ぐ
+      if (Date.now() - (GM_getValue('hfo1_opened_' + x.m, 0) || 0) < OPEN_WAIT) return;
+      if (tries(x.m).length >= TRY_MAX) return;
+      openTab(x, false);
+    });
+    draw();
+  }
+
+  // ---------- 表示 ----------
+  const box = document.createElement('div'); box.id = 'hfo1-sup';
+  document.body.appendChild(box);
+  const st = document.createElement('style');
+  st.textContent = '#hfo1-sup{position:fixed;left:12px;bottom:12px;z-index:2147483644;font:12px/1.35 "Yu Gothic UI","Meiryo",Arial,sans-serif;color:#1f2937;background:#fff;border:1px solid #d5d9d9;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.16);padding:6px 9px}' +
+    '#hfo1-sup .hd{display:flex;align-items:center;gap:8px;font-weight:bold;cursor:pointer;user-select:none;white-space:nowrap}#hfo1-sup .hd small{font-weight:normal;color:#64748b}' +
+    '#hfo1-sup i{width:9px;height:9px;border-radius:50%;background:#cbd5e1;flex:none;display:inline-block}#hfo1-sup i.ok{background:#22c55e}#hfo1-sup i.wn{background:#f59e0b}#hfo1-sup i.ng{background:#ef4444}' +
+    '#hfo1-sup .gs{display:flex;gap:8px;margin-top:6px;align-items:flex-start}#hfo1-sup .grp{border:1px solid #e2e8f0;border-radius:7px;padding:3px 8px;min-width:250px}' +
+    '#hfo1-sup .gt{font-size:10.5px;font-weight:bold;color:#475569;padding:1px 0 2px}' +
+    '#hfo1-sup .r{display:flex;align-items:center;gap:6px;padding:2px 0;border-top:1px solid #f1f5f9;white-space:nowrap}#hfo1-sup .r b{font-weight:600;flex:1}' +
+    '#hfo1-sup span.ng{color:#dc2626;font-weight:bold}#hfo1-sup span.wn{color:#b45309;font-weight:bold}#hfo1-sup span.mu{color:#64748b}' +
+    '#hfo1-sup button{font:inherit;font-size:11px;padding:1px 7px;border:1px solid #cbd5e1;border-radius:5px;background:#fff;color:#334155;cursor:pointer}#hfo1-sup button:hover{border-color:#64748b}' +
+    '#hfo1-sup .hd .rt{margin-left:auto;font-weight:normal;color:#475569}';
+  document.head.appendChild(st);
+  let min = GM_getValue('hfo1_sup_min', false);
+
+  function tabRows() {
+    const rows = [], bad = [];
+    rows.push('<div class="r"><i class="ok"></i><b>IDX（この画面）</b><span class="mu">' + esc((HFO1 && HFO1.ver) ? '版 ' + HFO1.ver : '') + '</span></div>');
+    MODS.forEach((x) => {
+      const l = lockOf(x.m), ok = alive(l), url = urlOf(x), tr = tries(x.m).length;
+      const op = GM_getValue('hfo1_opened_' + x.m, 0) || 0;
+      let cls = '', tx = '', btn = '';
+      if (ok) { cls = 'ok'; tx = '動いています'; btn = '<button data-a="reload" data-m="' + x.m + '">読み直し</button>'; }
+      else if (!url) { cls = ''; tx = '未登録'; btn = '<button data-a="open" data-m="' + x.m + '">開く</button>'; }
+      else if (tr >= TRY_MAX) { cls = 'ng'; tx = '開いても動きません'; btn = '<button data-a="open" data-m="' + x.m + '">開く</button>'; bad.push(x.n); }
+      else if (!autoOn(x)) { cls = 'wn'; tx = '止めています'; btn = '<button data-a="auto" data-m="' + x.m + '">自動で開く</button>'; }
+      else if (Date.now() - op < OPEN_WAIT) { cls = 'wn'; tx = '開いています…'; }
+      else { cls = 'wn'; tx = '確認中…'; }
+      if (!ok && cls === 'wn' && autoOn(x) && tx === '確認中…') bad.push(x.n);
+      rows.push('<div class="r"><i class="' + cls + '"></i><b>' + esc(x.n) + '</b><span class="' + (cls === 'ok' ? 'mu' : cls) + '">' + esc(tx) + '</span>' + btn + '</div>');
+    });
+    return { html: rows.join(''), bad: bad.length };
+  }
+  function sysRows() {
+    const c = jget('rodeo:rss_sys_cache'), G = {};
+    let bad = 0;
+    const now = Date.now(), v0 = (c && c.v) || {};
+    const old = !c || now - c.at > 5 * 60000;
+    SYS_LIST.forEach((x) => {
+      const v = v0[x.k]; let s = '', tx = old ? '－' : '確認中…';
+      if (!old) {
+        if (x.custom) { if (v) { s = v.st; tx = v.tx; } }
+        else if (v === 'err') { s = 'ng'; tx = '読めません'; }
+        else if (v !== undefined) {
+          if (!v) { s = x.opt ? '' : 'ng'; tx = 'データなし'; }
+          else { const m = Math.max(0, Math.round((now - v) / 60000)); s = m <= x.lim ? 'ok' : x.opt ? 'wn' : m <= x.lim * 3 ? 'wn' : 'ng'; tx = hm(v) + '（' + (m < 1 ? '今' : m + '分前') + '）' + (s === 'ok' ? '' : '・止まっています'); }
+        }
+      }
+      if (s === 'ng' || (s === 'wn' && !x.opt)) bad++;
+      (G[x.g] = G[x.g] || []).push('<div class="r"><i class="' + s + '"></i><b>' + esc(x.n) + '</b><span class="' + (s === 'ok' ? 'mu' : s) + '">' + esc(tx) + '</span></div>');
+    });
+    return { G, bad, at: c && c.at, old, start: c && c.st };
+  }
+  function draw() {
+    const t = tabRows(), y = sysRows();
+    const bad = t.bad + (y.old ? 0 : y.bad);
+    const dot = bad ? 'ng' : 'ok';
+    let html = '<div class="hd"><i class="' + dot + '"></i>マスターPC 1' +
+      (bad ? '<span class="ng">止まっている所 ' + bad + '</span>' : '') +
+      '<small>' + (y.at && !y.old ? hm(y.at) + ' 時点' : '') + '　' + (min ? '＋ 開く' : '－ たたむ') + '</small>' +
+      (y.start ? '<span class="rt">Rodeo 起動 <b>' + hm(y.start) + '</b>（' + dur(Date.now() - y.start) + '）</span>' : '') + '</div>';
+    if (!min) {
+      html += '<div class="gs"><div class="grp"><div class="gt">このPCの画面</div>' + t.html + '</div>' +
+        [1, 2].map((g) => '<div class="grp"><div class="gt">' + esc(SYS_G[g]) + '</div>' + (y.G[g] || []).join('') + '</div>').join('') + '</div>' +
+        '<div style="display:flex;gap:6px;margin-top:5px;justify-content:flex-end"><button data-a="set">設定</button></div>';
+    }
+    if (box.__h !== html) { box.innerHTML = html; box.__h = html; }
+  }
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) { if (e.target.closest('.hd')) { min = !min; GM_setValue('hfo1_sup_min', min); draw(); } return; }
+    const a = b.dataset.a, x = MODS.find((y) => y.m === b.dataset.m);
+    if (a === 'set') { if (HFO1 && HFO1.openSettings) HFO1.openSettings(); return; }
+    if (!x) return;
+    if (a === 'reload') cmd('reload', x.m);
+    if (a === 'open') { GM_setValue('hfo1_auto_' + x.m, true); openTab(x, true); }
+    if (a === 'auto') { GM_setValue('hfo1_auto_' + x.m, true); jset('hfo1_tries_' + x.m, []); GM_setValue('hfo1_opened_' + x.m, 0); setTimeout(tick, 300); }
+    draw();
+  });
+
+  draw();
+  setInterval(draw, 5000);
+  setTimeout(tick, 25000);       // 開いたばかりのときは、ほかのタブの合図が届くのを少し待つ
+  setInterval(tick, 30000);
+})();

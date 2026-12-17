@@ -27,3 +27,21 @@ Picker Eligibilities のヘッダーと Rodeo の表の下に CPT 別の未Pick 
 ## インストール（フロアのPC）
 https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/xjk1/xjk1-cptbar-dist.user.js を開いて Tampermonkey に入れる。
 本体を直したら、画面を開き直すだけで全部の PC に入る（GitHub に届かないときは前回の本体で動く）。
+
+---
+
+# HFO1 マスターPC（`hfo1/`）
+
+マスターPCのスクリプトを1本の読み込み用スクリプトにまとめたもの。中身は画面を開くたびに GitHub から読む（読めないときは前回の中身で動く）。
+
+- マスターPC 1：ドックマスター（IDX）の画面だけを開いておけば、Rodeo・Picking Console・FC Eligibility を裏のタブで開き、止まったら開き直す。左下の枠に各画面とデータ収集の接続状況を出す
+- 同じ画面を2つ開いたときは片方だけが動く（もう片方は「ほかのタブで動いています」を出して待つ）
+
+## ファイル
+- `hfo1/hfo1-master.user.js`：マスターPCに入れる読み込み用スクリプト（前の IDX・Rodeo・Picking Console・FC Eligibility のスクリプトは止める）
+- `hfo1/<本体>.stable.js`：安定版の本体（マスターPCが使う）。`idx`・`rodeo`・`picking`・`elig`・`sup`（見守り）
+- `hfo1/<本体>.js`：調整中の本体（設定で「調整中の版」にしたPCだけが使う）
+- `hfo1/version.json`：本体ごとの版。**本体を直したら必ず版を上げる**（各PCは10分ごとにここを見て、変わった本体だけ取りに行く）
+
+## 秘密の値
+Rodeo の送信先（GAS の URL・トークン）などは GitHub に置かない。各PCの「HFO1 マスターPC の設定」に設定コードを貼って入れる。
