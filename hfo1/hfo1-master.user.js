@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HFO1 マスターPC（読み込み用）
 // @namespace    gworker.hfo1.master
-// @version      1.0.1
+// @version      1.0.2
 // @description  マスターPCのスクリプト（IDX・Rodeo・Picking Console・FC Eligibility）を GitHub から読み込んで動かす。ドックマスターの画面からほかの画面を裏で開いて見守る。同じ画面を2つ開いても片方だけが動く
 // @match        https://idx.fe.aftx.amazonoperations.app/*
 // @match        https://*.idx-website.aft.amazon.dev/*
@@ -47,7 +47,7 @@
 // 秘密の値（Rodeo の送信先など）は GitHub に置かず、このPCの設定（設定コード）に入れる。
 (function () {
   'use strict';
-  const LOADER_VER = '1.0.1';
+  const LOADER_VER = '1.0.2';
   const BASE = 'https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/hfo1/';
   const CHECK_MIN = 10;          // 新しい版を確かめる間隔（分）
   const LOCK_STALE = 3 * 60000;  // 動いているタブの合図がこれだけ途絶えたら止まったとみなす
@@ -61,9 +61,10 @@
   const H = location.hostname, inFrame = window.top !== window;
 
   // ---------- この画面で動かす本体 ----------
-  const homePat = () => String(g('hfo1_home', 'dockmaster') || 'dockmaster').toLowerCase();
+  // ドックマスター＝IDX の Day Schedule（URL に dockmaster が入らないことがある）
+  const atHome = () => { let re = /dockmaster|day-schedule/i; try { const p = g('hfo1_home', ''); if (p) re = new RegExp(p, 'i'); } catch (e) { /* noop */ } return re.test(location.href); };
   const isIdx = /(^|\.)idx\.fe\.aftx\.amazonoperations\.app$|idx-website\.aft\.amazon\.dev$/.test(H);
-  const isHome = () => isIdx && g('hfo1_role', '') === 'pc1' && location.href.toLowerCase().indexOf(homePat()) >= 0;
+  const isHome = () => isIdx && g('hfo1_role', '') === 'pc1' && atHome();
   let mod = '', lock = true;
   if (H === 'qifcr.fe.aftx.amazonoperations.app') { mod = 'idx'; lock = false; }   // FCリサーチ（IDX が見えない枠で開く）
   else if (inFrame) return;                                                    // ほかの画面の枠の中では動かさない
@@ -336,7 +337,7 @@
   window.__hfo1OpenSettings = openSettings;
 
   // ドックマスターで、このPCの役割がまだ決まっていないとき：聞く
-  if (isIdx && g('hfo1_role', null) === null && location.href.toLowerCase().indexOf(homePat()) >= 0) {
+  if (isIdx && g('hfo1_role', null) === null && atHome()) {
     const ask = () => {
       if (!document.body) { setTimeout(ask, 300); return; }
       banner('このPCは <b>マスターPC 1（ドックマスター）</b> ですか？', 'はい（マスターPC 1 にする）', () => { s('hfo1_role', 'pc1'); location.reload(); });
