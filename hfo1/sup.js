@@ -7,7 +7,7 @@
   if (document.getElementById('hfo1-sup')) return;
   const STALE = (HFO1 && HFO1.staleMs) || 3 * 60000;
   const MODS = [
-    { m: 'rodeo', n: 'Rodeo', url: 'https://rodeo.fe.aftx.amazonoperations.app/HFO1/ExSD', known: true, data: 'rodeoOrder/at', dataMin: 20 },
+    { m: 'rodeo', n: 'Rodeo', url: 'https://rodeo.fe.aftx.amazonoperations.app/HFO1/ExSD', known: true, code: '1300', data: 'rodeoOrder/at', dataMin: 20 },
     { m: 'picking', n: 'Picking Console', url: 'https://picking-console.fe.aftx.amazonoperations.app/', data: 'pickLiveN/at', dataMin: 15 },
     { m: 'elig', n: 'FC Eligibility', url: 'https://fc-eligibility-website.fe.aftx.amazonoperations.app/' },
   ];
@@ -44,7 +44,7 @@
     try { if (handles[x.m] && !handles[x.m].closed) handles[x.m].close(); } catch (e) { /* noop */ }
     handles[x.m] = GM_openInTab(url, { active: !!active, insert: true, setParent: true });
     opened[x.m] = Date.now();
-    { const lo = jget('hfo1_last_open') || {}; lo[x.m] = { m: x.m, url, at: Date.now() }; jset('hfo1_last_open', lo); }   // AFT-X Menu で倉庫を聞かれたとき、読み込み用スクリプトが HFO1 を選んでこの画面へ進む
+    { const lo = jget('hfo1_last_open') || {}; lo[x.m] = { m: x.m, url, at: Date.now(), code: x.code || '' };   // code：AFT-X Menu のツールコード jset('hfo1_last_open', lo); }   // AFT-X Menu で倉庫を聞かれたとき、読み込み用スクリプトが HFO1 を選んでこの画面へ進む
     GM_setValue('hfo1_opened_' + x.m, Date.now());
     if (!active) jset('hfo1_tries_' + x.m, tries(x.m).concat(Date.now()));
     else jset('hfo1_tries_' + x.m, []);

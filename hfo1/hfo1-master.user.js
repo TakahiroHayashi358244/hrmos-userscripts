@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HFO1 マスターPC（読み込み用）
 // @namespace    gworker.hfo1.master
-// @version      1.0.7
+// @version      1.0.8
 // @description  マスターPCのスクリプト（IDX・Rodeo・Picking Console・FC Eligibility）を GitHub から読み込んで動かす。ドックマスターの画面からほかの画面を裏で開いて見守る。同じ画面を2つ開いても片方だけが動く
 // @match        https://idx.fe.aftx.amazonoperations.app/*
 // @match        https://*.idx-website.aft.amazon.dev/*
@@ -49,7 +49,7 @@
 // 秘密の値（Rodeo の送信先など）は GitHub に置かず、このPCの設定（設定コード）に入れる。
 (function () {
   'use strict';
-  const LOADER_VER = '1.0.7';
+  const LOADER_VER = '1.0.8';
   const BASE = 'https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/hfo1/';
   const CHECK_MIN = 10;          // 新しい版を確かめる間隔（分）
   const LOCK_STALE = 3 * 60000;  // 動いているタブの合図がこれだけ途絶えたら止まったとみなす
@@ -356,67 +356,88 @@
     setTimeout(ask, 1500);
   }
 
-  // ---------- AFT-X Menu の倉庫選び（見守りが開いたタブがここで止まったとき、HFO1 を選ぶ） ----------
-  if (H === 'menu.fe.aftx.amazonoperations.app' && !inFrame && g('hfo1_role', '') === 'pc1') {
-    // 見守りが開いた画面の控え {本体名: {url, at, used, usedAt, fwd, tab}}。開いたタブがいくつも止まっていたら、1タブに1つずつ受け持つ
-    let all = jget('hfo1_last_open') || {};
-    const save = () => { const cur = jget('hfo1_last_open') || {}; cur[pend.m] = pend; all = cur; s('hfo1_last_open', JSON.stringify(cur)); };
+  // ---------- AFT-X Menu から起動する（見守りが開いた画面が AFT-X Menu に送り返されたとき） ----------
+  //   倉庫選び（/location）→ HFO1 を押す。部門選び（/process）→ ツールコードを入れて Search（コードが無い画面は URL を開き直す）。
+  //   起動した画面がトップページに出たら、開きたかったページ（Rodeo なら ExSD）へ進む。
+  //   見守りが開いて3分以内のときだけ動く（人が自分で開いた AFT-X Menu には触らない）。開いたタブが複数あれば1タブ1画面ずつ受け持つ。
+  const MENU = 'menu.fe.aftx.amazonoperations.app';
+  const lastOpen = () => jget('hfo1_last_open') || {};
+  if (H === MENU && !inFrame && g('hfo1_role', '') === 'pc1') {
     const SITE = 'HFO1';
-    const mine = Object.keys(all).map((k) => all[k]).find((p) => p && p.tab === TAB);
-    const pend = mine || Object.keys(all).map((k) => all[k]).filter((p) => p && !p.used && !p.tab && Date.now() - p.at < 3 * 60000).sort((a, b) => a.at - b.at)[0];
-    if (pend && !mine) { pend.tab = TAB; save(); }   // 先に受け持ちを書く（同時に開いたタブが同じ画面を取らないように）
-    // 「561 Authentication Error」などで止まったとき：少し待って、開こうとしていた画面を開き直す（2回まで）
-    const errPage = () => /Authentication Error|^\s*5\d\d\b/i.test((document.title || '') + ' ' + ((document.body && document.body.innerText) || '').slice(0, 200));
-    const tryErr = () => {
-      if (!pend || !pend.url || !document.body || !errPage()) return;
-      if ((pend.err || 0) >= 2) { try { window.close(); } catch (e) { /* noop */ } return; }   // 2回開き直してもだめ：このタブは閉じる
-      pend.err = (pend.err || 0) + 1; pend.used = 0; pend.at = Date.now(); save();
-      setTimeout(() => { location.href = pend.url; }, 5000 + Math.random() * 5000);
-    };
-    setTimeout(tryErr, 1500);
-    if (pend && !pend.used && Date.now() - pend.at < 3 * 60000) {   // 見守りが開いて3分以内のときだけ（人が自分で開いた AFT-X Menu には触らない）
-      const t0 = Date.now(); let clicked = false;
-      // 倉庫のボタン：ボタン以外の要素で作られていることもあるので、文字が「HFO1」だけの一番内側の要素を探す
-      const find = () => [...document.querySelectorAll('body *')].find((b) => !b.children.length && (b.textContent || '').trim() === SITE && b.offsetParent !== null);
+    const all = lastOpen();
+    const list = Object.keys(all).map((k) => all[k]).filter(Boolean);
+    const mine = list.find((p) => p.tab === TAB && Date.now() - p.at < 3 * 60000);
+    const pend = mine || list.filter((p) => !p.tab && !p.done && Date.now() - p.at < 3 * 60000).sort((x, y) => x.at - y.at)[0];
+    const save = () => { const cur = lastOpen(); cur[pend.m] = pend; s('hfo1_last_open', JSON.stringify(cur)); };
+    if (pend) {
+      if (!mine) { pend.tab = TAB; save(); }   // 先に受け持ちを書く（同時に開いたタブが同じ画面を取らないように）
+      const t0 = Date.now();
+      const txt = (el) => (el.textContent || '').trim();
+      const findText = (t) => [...document.querySelectorAll('body *')].find((el) => !el.children.length && txt(el) === t && el.offsetParent !== null);
       const press = (el) => {
         const t = el.closest('button,a,[role="button"],[role="option"],li') || el;
         ['pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach((ev) => { try { t.dispatchEvent(new MouseEvent(ev, { bubbles: true, cancelable: true, view: window })); } catch (e) { /* noop */ } });
         t.click();
       };
-      const giveUp = () => { pend.fail = (pend.fail || 0) + 1; save(); try { window.close(); } catch (e) { /* noop */ } };   // 選べなかった：このタブは閉じる（たまらないように）
-      let entered = false;
-      const tick = () => {
-        if (clicked) return;
-        if (Date.now() - t0 > 40000) { giveUp(); return; }
-        const cur = (jget('hfo1_last_open') || {})[pend.m];
-        if (cur && cur.tab && cur.tab !== TAB) { location.reload(); return; }   // ほかのタブが同じ画面を受け持った：選び直す
-        let b = find();
-        if (!b) {
-          const inp = document.querySelector('input[placeholder*="Site" i],input[type="search"],input[type="text"]');
-          if (inp && inp.value !== SITE) {
-            const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
-            try { set.set.call(inp, SITE); } catch (e) { inp.value = SITE; }
-            inp.dispatchEvent(new Event('input', { bubbles: true }));
-          }
-          b = find();
-          if (!b && inp && inp.value === SITE && !entered && Date.now() - t0 > 4000) {   // 一覧で見つからない：入力欄で Enter
-            entered = true;
-            ['keydown', 'keypress', 'keyup'].forEach((ev) => inp.dispatchEvent(new KeyboardEvent(ev, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })));
-          }
-        }
-        if (b) {
-          clicked = true;
-          pend.used = 1; pend.usedAt = Date.now(); pend.tab = TAB; save();
-          press(b);
+      const setVal = (inp, v) => {
+        const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+        try { d.set.call(inp, v); } catch (e) { inp.value = v; }
+        inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      const enter = (inp) => ['keydown', 'keypress', 'keyup'].forEach((ev) => inp.dispatchEvent(new KeyboardEvent(ev, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })));
+      const close = () => { pend.done = 1; save(); try { window.close(); } catch (e) { /* noop */ } };   // うまくいかないタブは閉じる（たまらないように）
+      const errPage = () => /Authentication Error|^\s*5\d\d\b/i.test((document.title || '') + ' ' + ((document.body && document.body.innerText) || '').slice(0, 200));
+      let siteTried = 0;
+      const step = () => {
+        if (Date.now() - t0 > 40000) { close(); return; }
+        if (!document.body) { setTimeout(step, 300); return; }
+        const cur = lastOpen()[pend.m];
+        if (cur && cur.tab && cur.tab !== TAB) { location.reload(); return; }   // ほかのタブが受け持った：選び直す
+        if (errPage()) {   // 「561 Authentication Error」など：少し待って開き直す（2回まで）
+          if ((pend.err || 0) >= 2) { close(); return; }
+          pend.err = (pend.err || 0) + 1; pend.launched = 0; save();
+          setTimeout(() => { location.href = pend.url; }, 5000 + Math.random() * 5000);
           return;
         }
-        setTimeout(tick, 500);
+        if (/\/location/.test(location.pathname)) {   // 倉庫選び
+          const b = findText(SITE);
+          if (b) { press(b); setTimeout(step, 2500); return; }
+          const inp = document.querySelector('input[placeholder*="Site" i]') || document.querySelector('input[type="text"],input[type="search"]');
+          if (inp && inp.value !== SITE) setVal(inp, SITE);
+          else if (inp && ++siteTried === 8) enter(inp);
+          setTimeout(step, 500);
+          return;
+        }
+        // 部門選び・ツールの検索
+        const inp = document.querySelector('input[placeholder*="Tool" i],input[placeholder*="Department" i]');
+        if (pend.code && inp) {
+          if (pend.launched && Date.now() - pend.launched < 12000) { setTimeout(step, 1000); return; }   // 起動を待つ
+          if ((pend.tries || 0) >= 2) { close(); return; }
+          pend.tries = (pend.tries || 0) + 1; pend.launched = Date.now(); save();
+          setVal(inp, pend.code);
+          setTimeout(() => { const sb = findText('Search'); if (sb) press(sb); else enter(inp); }, 400);
+          setTimeout(step, 3000);
+          return;
+        }
+        if (inp && !pend.fwd) { pend.fwd = 1; save(); location.href = pend.url; return; }   // コードが分からない画面：URL を開き直す
+        setTimeout(step, 1000);
       };
-      const go = () => { if (document.body) setTimeout(tick, 800); else setTimeout(go, 200); };
-      go();
-    } else if (pend && pend.used && !pend.fwd && Date.now() - (pend.usedAt || 0) < 60000 && pend.url && !/\/location/.test(location.pathname)) {
-      // HFO1 を選んだあと、元の画面に戻らず AFT-X Menu のままのとき：開こうとしていた画面へ進む
-      setTimeout(() => { if (location.hostname === H) { pend.fwd = 1; save(); location.href = pend.url; } }, 4000);
+      setTimeout(step, 800);
+    }
+  }
+  // 起動した画面がトップページに出たとき：開きたかったページへ進む（Rodeo：/HFO1/ → /HFO1/ExSD）
+  if (!inFrame && H !== MENU && g('hfo1_role', '') === 'pc1') {
+    const all = lastOpen();
+    const p = Object.keys(all).map((k) => all[k]).find((x) => {
+      if (!x || !x.url || !x.launched || x.fwd2 || Date.now() - x.launched > 2 * 60000) return false;
+      try { return new URL(x.url).hostname === H; } catch (e) { return false; }
+    });
+    if (p) {
+      const want = new URL(p.url).pathname.split(';')[0].replace(/\/$/, '');
+      if (location.pathname.split(';')[0].replace(/\/$/, '') !== want) {
+        p.fwd2 = 1; const cur = lastOpen(); cur[p.m] = p; s('hfo1_last_open', JSON.stringify(cur));
+        setTimeout(() => { location.href = p.url; }, 1500);
+      }
     }
   }
 
