@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HFO1 マスターPC（読み込み用）
 // @namespace    gworker.hfo1.master
-// @version      1.0.0
+// @version      1.0.1
 // @description  マスターPCのスクリプト（IDX・Rodeo・Picking Console・FC Eligibility）を GitHub から読み込んで動かす。ドックマスターの画面からほかの画面を裏で開いて見守る。同じ画面を2つ開いても片方だけが動く
 // @match        https://idx.fe.aftx.amazonoperations.app/*
 // @match        https://*.idx-website.aft.amazon.dev/*
@@ -47,7 +47,7 @@
 // 秘密の値（Rodeo の送信先など）は GitHub に置かず、このPCの設定（設定コード）に入れる。
 (function () {
   'use strict';
-  const LOADER_VER = '1.0.0';
+  const LOADER_VER = '1.0.1';
   const BASE = 'https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/hfo1/';
   const CHECK_MIN = 10;          // 新しい版を確かめる間隔（分）
   const LOCK_STALE = 3 * 60000;  // 動いているタブの合図がこれだけ途絶えたら止まったとみなす
@@ -236,6 +236,7 @@
         if (!c || Date.now() - c.at > 60000) return;
         if (c.act === 'update') periodic();
         if (c.act === 'reload' && c.mod === mod && running) location.reload();
+        if (c.act === 'reloadall' && running && c.tab !== TAB) location.reload();   // 設定を保存したとき：ほかの画面も新しい設定で読み直す
       });
     } catch (e) { /* noop */ }
   }
@@ -325,6 +326,7 @@
       let n = 0;
       Object.keys(imp).forEach((m) => { if (!MOD_NAME[m] || m === 'sup') return; const kv = imp[m] || {}; Object.keys(kv).forEach((k) => { s(m + ':' + k, kv[k]); n++; }); });
       d.remove();
+      s('hfo1_cmd', JSON.stringify({ act: 'reloadall', tab: TAB, at: Date.now() }));
       toast('保存しました' + (n ? '（前の設定 ' + n + ' 件を取り込み）' : '') + '。読み直します');
       setTimeout(() => location.reload(), 800);
     };
