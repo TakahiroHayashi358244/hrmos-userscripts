@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         HFO1 マスターPC（読み込み用）
 // @namespace    gworker.hfo1.master
-// @version      1.0.2
+// @version      1.0.3
 // @description  マスターPCのスクリプト（IDX・Rodeo・Picking Console・FC Eligibility）を GitHub から読み込んで動かす。ドックマスターの画面からほかの画面を裏で開いて見守る。同じ画面を2つ開いても片方だけが動く
 // @match        https://idx.fe.aftx.amazonoperations.app/*
 // @match        https://*.idx-website.aft.amazon.dev/*
@@ -47,7 +47,7 @@
 // 秘密の値（Rodeo の送信先など）は GitHub に置かず、このPCの設定（設定コード）に入れる。
 (function () {
   'use strict';
-  const LOADER_VER = '1.0.2';
+  const LOADER_VER = '1.0.3';
   const BASE = 'https://raw.githubusercontent.com/TakahiroHayashi358244/hrmos-userscripts/main/hfo1/';
   const CHECK_MIN = 10;          // 新しい版を確かめる間隔（分）
   const LOCK_STALE = 3 * 60000;  // 動いているタブの合図がこれだけ途絶えたら止まったとみなす
@@ -89,7 +89,7 @@
       onerror: () => cb(null, 'net'), ontimeout: () => cb(null, 'timeout'),
     });
   }
-  const PARAMS = ['GM_xmlhttpRequest', 'GM_getValue', 'GM_setValue', 'GM_deleteValue', 'GM_listValues', 'GM_addValueChangeListener', 'GM_addStyle', 'GM_setClipboard', 'GM_notification', 'GM_openInTab', 'GM_info', 'unsafeWindow', 'HFO1'];
+  const PARAMS = ['GM_xmlhttpRequest', 'GM_getValue', 'GM_setValue', 'GM_deleteValue', 'GM_listValues', 'GM_addValueChangeListener', 'GM_addStyle', 'GM_setClipboard', 'GM_notification', 'GM_openInTab', 'GM_info', 'unsafeWindow', 'HFO1', 'window', 'exportFunction', 'cloneInto', 'XPCNativeWrapper'];
   const compile = (code) => new Function(...PARAMS, code);   // 書き間違いのある本体はここで弾く（保存しない）
   // 新しい版を確かめる。cb(変わったか)
   let checking = false;
@@ -135,7 +135,10 @@
     const info = { script: { name: MOD_NAME[m] || m, version: g(verKey(m), '') || '?' }, scriptHandler: (typeof GM_info !== 'undefined' && GM_info.scriptHandler) || '' };
     const uw = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
     const st = store(m);
-    compile(code)(GM_xmlhttpRequest, st.get, st.set, st.del, st.list, st.on, GM_addStyle, GM_setClipboard, GM_notification, GM_openInTab, info, uw, hfo1For(m));
+    // Firefox：本体が自分で入れていたときと同じ道具（exportFunction など）と window を渡す（ページの通信の見張りに使う）
+    compile(code)(GM_xmlhttpRequest, st.get, st.set, st.del, st.list, st.on, GM_addStyle, GM_setClipboard, GM_notification, GM_openInTab, info, uw, hfo1For(m),
+      window, typeof exportFunction === 'function' ? exportFunction : undefined, typeof cloneInto === 'function' ? cloneInto : undefined,
+      typeof XPCNativeWrapper === 'function' ? XPCNativeWrapper : undefined);
   }
   function run(m) {
     const code = g(codeKey(m), '');
